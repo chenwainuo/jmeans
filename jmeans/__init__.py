@@ -1,9 +1,9 @@
-"""jmeans: Fast scikit-learn drop-in KMeans powered by j-means v3 (VNL + Balanced Adaptive-IVF + PSCS)."""
+"""jmeans: Fast scikit-learn drop-in KMeans powered by j-means (VNL + Balanced Adaptive-IVF + Exact PSCS)."""
 
 from .jmeans import JMeans
 from .sklearn_api import KMeans
 
-__version__ = "0.3.2"
+__version__ = "1.0.0"
 __all__ = ["KMeans", "JMeans", "__version__"]
 
 

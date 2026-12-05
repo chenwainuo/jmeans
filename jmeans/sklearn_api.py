@@ -1,4 +1,4 @@
-"""Scikit-learn drop-in KMeans estimator backed by j-means v3 (CPU C++/SIMD & optional CUDA GPU).
+"""Scikit-learn drop-in KMeans estimator backed by j-means (CPU C++/SIMD & optional CUDA GPU).
 
 Drop-in replacement for ``sklearn.cluster.KMeans``::
 
@@ -109,15 +109,15 @@ def _exact_euclidean_dists_cpu(
 
 
 class KMeans(TransformerMixin, ClusterMixin, BaseEstimator):
-    """Drop-in ``sklearn.cluster.KMeans`` replacement powered by ``j-means v3``.
+    """Drop-in ``sklearn.cluster.KMeans`` replacement powered by ``j-means``.
 
-    Uses Voronoi-Neighbor Graph Local Refinement (VNL) cutting refinement
+    Uses Voronoi-Neighbor Graph Local Refinement (VNL) cutting refinement-pass
     complexity from O(n * k * d) to O(n * M * d), Hub-Splitting Balanced
     Adaptive-Margin IVF, Compact Block-32/64 Spectral Subspace Warm-Start with
-    Pythagorean & Cauchy-Schwarz Spectral Cascading (PSCS) inference, Isometric
-    Hadamard-Centered Quantization (IHCQ) over AVX-512 VNNI / AVX2 / scalar SIMD
-    on CPU (with optional CUDA Tensor Core backend), clipped ``k-means||``
-    seeding, and profit-gated asymmetric Oja revival.
+    100%-exact All-k Pythagorean & Cauchy-Schwarz Spectral Cascading (PSCS)
+    inference, Isometric Hadamard-Centered Quantization (IHCQ) over AVX-512 VNNI
+    / AVX2 / scalar SIMD on CPU (with optional CUDA Tensor Core backend), clipped
+    ``k-means||`` seeding, and profit-gated asymmetric Oja revival.
 
     Parameters
     ----------
@@ -244,7 +244,7 @@ class KMeans(TransformerMixin, ClusterMixin, BaseEstimator):
         return "cuda" if has_cuda else "cpu"
 
     def fit(self, X, y=None):
-        """Compute j-means v3 clustering.
+        """Compute j-means clustering.
 
         Parameters
         ----------

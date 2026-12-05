@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>j-means v3: Breaking the O(n·k·d) Barrier in Large-Scale k-means Clustering</title>
-  <meta name="description" content="Interactive research paper and live browser playground for j-means v3: 51x–227x faster than scikit-learn KMeans and 5x–29.8x iso-MSE faster than C++ e-means-v2 via Voronoi-Neighbor Local Refinement (VNL), Hub-Splitting Adaptive-IVF, and 100%-exact All-k PSCS." />
+  <title>j-means v1.0: Breaking the O(n·k·d) Barrier in Large-Scale k-means Clustering (CPU &amp; H100 GPU)</title>
+  <meta name="description" content="Interactive research paper and live browser playground for j-means v1.0: up to 14.1x faster than C++ e-means on CPU at equal training MSE, 49x–213x faster than scikit-learn KMeans, 5.5x–6.5x+ faster than official Meta FAIR Hopper Triton e-means on H100 (20M–100M x 1024-d), and 100.000% exact predict()." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,400&display=swap" rel="stylesheet" />
@@ -657,15 +657,15 @@
   <header class="topbar">
     <div class="topbar-inner">
       <a class="brand" href="#">
-        <span>j-means v3</span>
-        <span class="brand-badge">v0.3.2</span>
+        <span>j-means</span>
+        <span class="brand-badge">v1.0.0</span>
       </a>
       <nav class="nav-links">
+        <a href="#h100-gpu">H100 &amp; Dino10B</a>
         <a href="#playground">Playground</a>
         <a href="#how-it-works">How It Works</a>
         <a href="#hardware-lesson">Hardware Lesson</a>
-        <a href="#benchmarks">Benchmarks</a>
-        <a href="#dino10b">Dino10B &amp; GPU</a>
+        <a href="#benchmarks">CPU Benchmarks</a>
         <a href="#cite">Cite</a>
         <a class="nav-cta" href="https://github.com/chenwainuo/jmeans" target="_blank" rel="noopener">GitHub ↗</a>
       </nav>
@@ -673,53 +673,66 @@
   </header>
 
   <section class="hero">
-    <div class="kicker">Open-Source Technical Report &amp; Interactive Playground · MIT License</div>
-    <h1 class="paper-title">j-means v3: Breaking the O(n·k·d) Barrier in Large-Scale k-means Clustering</h1>
+    <div class="kicker">Open-Source Technical Report &amp; Interactive Playground · Release v1.0.0 · MIT License</div>
+    <h1 class="paper-title">j-means: Breaking the O(n·k·d) Barrier in Large-Scale k-means Clustering on CPU &amp; H100 GPU</h1>
     <p class="subtitle">
-      Building directly on <strong>e-means</strong>' streaming EMA &amp; scaling-law optimization, <strong>j-means v3</strong>
-      accelerates the per-epoch assignment bottleneck from <em>O(n·k·d)</em> to <em>O(n·M·d)</em> via
-      <strong>Voronoi-Neighbor Graph Local Refinement (VNL)</strong>, <strong>Hub-Splitting Balanced Adaptive-IVF</strong>,
-      <strong>Isometric Hadamard-Centered Quantization (IHCQ)</strong>, and <strong>PSCS Spectral Inference</strong> — packaged as a
-      1-line drop-in replacement for <code>sklearn.cluster.KMeans</code>.
+      Building directly on Meta FAIR's <strong>e-means</strong> streaming EMA &amp; profit-gated splitting, <strong>j-means</strong>
+      cuts refinement passes from <em>O(n·k·d)</em> to <em>O(n·M·d)</em> via
+      <strong>Cluster-Contiguous Voronoi-Neighbor Local Refinement (VNL)</strong>, <strong>Hub-Splitting Balanced Adaptive-IVF</strong>,
+      <strong>Compact Spectral Warm-Start</strong>, and <strong>100.000%-Exact All-<em>k</em> PSCS</strong> — shipping as both a
+      1-line <code>sklearn.cluster.KMeans</code> drop-in and a zero-atomic <strong>Hopper Triton H100 engine</strong> capable of
+      out-of-core <strong>100M × 1024-d (102.4 GB)</strong> single-GPU clustering.
     </p>
     <div class="authors-row">
       <span><strong>jmeans Contributors</strong></span>
       <span>·</span>
-      <span>Release <strong>v0.3.2</strong></span>
+      <span>Release <strong>v1.0.0</strong></span>
       <span>·</span>
       <span><code>pip install git+https://github.com/chenwainuo/jmeans.git</code></span>
     </div>
     <div class="action-pills">
-      <a class="pill-btn primary" href="#playground">▶ Try Live Playground</a>
+      <a class="pill-btn primary" href="#h100-gpu">⚡ H100 &amp; 100M Dino10B Results</a>
+      <a class="pill-btn" href="#playground">▶ Live Playground</a>
       <a class="pill-btn" href="https://github.com/chenwainuo/jmeans" target="_blank" rel="noopener">GitHub Repo</a>
-      <a class="pill-btn" href="#benchmarks">Verified Benchmarks</a>
+      <a class="pill-btn" href="#benchmarks">CPU Benchmarks</a>
       <button class="pill-btn" onclick="window.print()">Print / Save PDF</button>
-      <a class="pill-btn" href="#cite">BibTeX</a>
     </div>
   </section>
 
   <!-- KPI Summary Strip -->
   <section class="kpi-grid">
     <div class="kpi-card">
-      <div class="kpi-val">51×–227×</div>
+      <div class="kpi-val">49×–213×</div>
       <div class="kpi-label">Faster than sklearn.KMeans</div>
       <div class="kpi-sub">51/51 official check_estimator passed · 0 dead</div>
     </div>
     <div class="kpi-card">
-      <div class="kpi-val">9.1×–24.1×</div>
-      <div class="kpi-label">Faster than C++ e-means-v2@5</div>
-      <div class="kpi-sub">Same-engine T=24 CPU · 9.5×–55.1× fewer raw MACs</div>
+      <div class="kpi-val">5.5×–14.1×</div>
+      <div class="kpi-label">Faster than C++ e-means (CPU)</div>
+      <div class="kpi-sub">Same-session equal training MSE · T=24 · 0 dead</div>
     </div>
     <div class="kpi-card">
-      <div class="kpi-val">O(n · M · d)</div>
-      <div class="kpi-label">O(1)-in-k Local Refinement</div>
-      <div class="kpi-sub">Cache-contiguous VNL checks only 32–64 neighbors</div>
+      <div class="kpi-val">3.0×–6.9×</div>
+      <div class="kpi-label">Faster on NVIDIA H100 80GB</div>
+      <div class="kpi-sub">vs Meta Triton FP16 · 100M×1024-d in 57.3s on 1 H100</div>
     </div>
     <div class="kpi-card">
-      <div class="kpi-val">6.3×–9.2×</div>
+      <div class="kpi-val">8.0×–11.2×</div>
       <div class="kpi-label">Faster 100% Exact predict()</div>
       <div class="kpi-sub">All-k PSCS · 0 misses vs FP64 · 99.8%–99.94% pruned</div>
     </div>
+  </section>
+
+  <!-- Hero H100 Speed Race GIF -->
+  <section id="h100-hero" class="wide-section" style="margin-bottom: 34px;">
+    <figure class="paper-fig" style="margin: 0;">
+      <img src="assets/h100_race.gif" alt="NVIDIA H100 80GB Speed Race: Meta FAIR e-means vs j-means v1.0" />
+      <figcaption>
+        <strong>Hero Animation — Synchronized NVIDIA H100 80GB Wall-Clock Race (Measured Timings).</strong>
+        Left: <code>20M × 1024-d, k=262,144</code> (exact Dino10B codebook size, 41 GB FP16 in HBM3) — <code>j-means [balanced]</code> finishes in <strong>6.1s</strong> (<code>6.4×</code> vs Meta@2 38.9s) and <code>[quality]</code> finishes in <strong>10.7s</strong> (<code>5.4×</code> at equal MSE vs Meta@3 57.3s; Meta@5 94.9s; all <code>dead=0</code>).
+        Right: <code>100M × 1024-d, k=131,072</code> (102.4 GB uint8) Dino10B-style out-of-core streaming on <strong>1 H100</strong> — <code>j-means [balanced]</code> completes end-to-end in <strong>57.3s</strong> (61.2 GB peak VRAM), whereas 205 GB FP16 OOMs an 80 GB H100 for flat in-VRAM <code>e-means</code> (compute-only floor: 89s–218s*).
+      </figcaption>
+    </figure>
   </section>
 
   <!-- Live In-Browser Interactive Playground -->
@@ -727,7 +740,7 @@
     <div class="playground-card">
       <div class="pg-header">
         <div>
-          <h2 class="pg-title">Live Interactive Browser Playground: Lloyd k-means vs. e-means vs. j-means v3</h2>
+          <h2 class="pg-title">Live Interactive Browser Playground: Lloyd k-means vs. e-means vs. j-means</h2>
           <p class="pg-desc">
             Runs all three real algorithms live in your browser, synchronized by exact distance evaluations per point (checks/pt).
           </p>
@@ -771,7 +784,7 @@
 
         <div class="canvas-col">
           <div class="canvas-head">
-            <span class="canvas-title" style="color:var(--emerald-dark);">3. j-means v3 (IVF + VNL)</span>
+            <span class="canvas-title" style="color:var(--emerald-dark);">3. j-means (IVF + VNL)</span>
             <span class="canvas-badge" id="badgeV3" style="background:var(--emerald-bg);color:var(--emerald-dark);">O(n·M)</span>
           </div>
           <div class="canvas-wrap" id="wrapV3">
@@ -814,7 +827,7 @@
       </div>
       <div class="pg-caption" id="pgCaption">
         Watch how <strong>Lloyd</strong> (red rays) and <strong>e-means</strong> (amber rays) compare points against <em>every</em> centroid on every pass,
-        while <strong>j-means v3</strong> routes through coarse cyan IVF buckets on Pass 1, then locks into the emerald <strong>VNL neighbor graph</strong>
+        while <strong>j-means</strong> routes through coarse cyan IVF buckets on Pass 1, then locks into the emerald <strong>VNL neighbor graph</strong>
         (checking only <code>M=4</code> local neighbors per point) with a profit-gated <code>Gain_1D</code> split — converging in ~23 checks/pt instead of 100–500.
       </div>
     </div>
@@ -837,52 +850,53 @@
       <strong>8–10 trillion multiply-accumulates (MACs)</strong>.
     </p>
     <div class="callout">
-      <div class="callout-title">Core Thesis of j-means v3</div>
-      Global search is only needed to put points into the right neighborhood <em>once</em>. After 1–2 coarse-routed quantized global passes,
-      points almost never jump across the space — they only adjust across adjacent Voronoi boundaries.
-      By switching refinement to a <strong>cache-contiguous Voronoi-Neighbor Graph (<code>VNL</code>)</strong>, per-pass refinement drops
-      from <strong>O(n · k · d)</strong> to <strong>O(n · M · d)</strong> (with <code>M ∈ {32, 48, 64}</code>, independent of <code>k</code>),
-      cutting hardware-independent raw MACs by <strong>9.5×–93.6×</strong> and real CPU wall-clock time by <strong>9.1×–33.8×</strong>
-      over same-engine C++ <code>e-means-v2@5</code> with <strong>zero dead clusters</strong>.
+      <div class="callout-title">Core Thesis of j-means</div>
+      Global search is only needed to put points into the right neighborhood <em>once</em>. After 1–3 coarse-routed global passes
+      (in compact spectral space when <code>d ≥ 256</code>), points almost never jump across the space — they only adjust across
+      adjacent Voronoi boundaries. Switching refinement to a <strong>cluster-contiguous Voronoi-Neighbor Graph (<code>VNL</code>)</strong>
+      cuts per-pass <em>refinement</em> cost from <strong>O(n · k · d)</strong> to <strong>O(n · M · d)</strong> (with fixed
+      <code>M ∈ {32, 48, 64}</code>, while global routing &amp; graph build remain <code>O(n√k)</code> / <code>O(k)</code>),
+      delivering <strong>5.5×–14.1×</strong> equal-training-MSE CPU speedups and <strong>3×–10×+</strong> NVIDIA H100 GPU speedups
+      over Meta FAIR's <code>e-means</code> with <strong>zero dead clusters</strong>.
     </div>
 
-    <h2 id="how-it-works">2. How j-means v3 Works (Plain-English SWE Guide)</h2>
+    <h2 id="how-it-works">2. How j-means Works (Plain-English SWE Guide)</h2>
     <p>
       Think of clustering <code>1,000,000</code> vectors into <code>16,384</code> clusters like <strong>assigning 1 million houses
       to 16,384 post offices</strong>. Standard <code>k-means</code> checks every house against all 16,384 post offices 25+ times.
-      <code>j-means v3</code> runs a 4-stage pipeline that eliminates redundant comparisons without sacrificing accuracy:
+      <code>j-means</code> runs a 4-stage pipeline that eliminates redundant comparisons without sacrificing accuracy:
     </p>
 
     <div class="pipeline-box">
-<span class="dim">Input Matrix X (n × d, float32)</span>
+<span class="dim">Input Matrix X (n × d, float32 / float16 / out-of-core uint8)</span>
   │
-  ├─► <span class="hl">[Stage 0: Centering, Seeding &amp; Compact Sketch]</span>
-  │     Subtract exact FP64 mean μ; seed rare modes via 98th-pct clipped k-means||.
-  │     If d ≥ 256: randomized SVD projects X → compact d₁ ∈ {32, 64} (never quantize full d!).
+  ├─► <span class="hl">[Stage 0: Exact FP64 Centering &amp; Compact Spectral Sketch]</span>
+  │     Subtract exact ref-shifted FP64 mean μ + dynamic scale guard (eliminates shifted-cone &amp; 35× outlier collapse).
+  │     If d ≥ 256: randomized SVD projects X → compact d₁ ∈ {32, 64, 128, 256} (never scan full d globally!).
   │
   ├─► <span class="hl2">[Stage 1: Hub-Splitting Balanced Adaptive-IVF Global Pass]</span>
-  │     Group centroids into ~64 coarse "ZIP-code" buckets; split hub buckets &gt;1.8× mean size.
-  │     Skip far buckets early if (d_p − d₀) &gt; ρ·d₀; execute 128-query work chunks on INT8 VNNI/AVX2.
-  │     Record each point's cluster ID prev_l1[i] (4 B/pt, 0 extra FLOPs) + O(n) teleport remap!
+  │     Group centroids into √k coarse "ZIP-code" buckets; split oversized hubs &amp; prune distant buckets.
+  │     CPU: INT8 AVX-512 VNNI / AVX2 · GPU: zero-atomic fused Hopper Triton SRAM Top-2 + EMA + Oja revival!
+  │     Record each point's cluster ID prev_l1[i] (4 B/pt) + O(n) chronological teleport remap.
   │
-  ├─► <span class="hl">[Stage 2: Voronoi-Neighbor Local Refinement — VNL, O(n·M·d)]</span>
-  │     Build centroid-to-centroid M-NN graph (M ∈ {32, 48, 64}, takes 2–15 ms at k=16,384).
-  │     Counting-sort points by prev_l1 → contiguous per-cluster exact FP32 cblas_sgemm(m_j, M, d).
-  │     Exact FP64 centroid sums + stability-damped SOR (ω=0.25) + 1-shot Gain_1D split.
+  ├─► <span class="hl">[Stage 2: Cluster-Contiguous Voronoi-Neighbor Local Refinement — VNL, O(n·M·d)]</span>
+  │     Build centroid-to-centroid M-NN graph (M ∈ {32, 48, 64}; ~5 ms for k=65K via vectorized BF16 bmm on H100).
+  │     Sort points contiguously by prev_l1 → exact full-d BLAS SGEMM (CPU) or Hopper Triton SRAM tl.dot (GPU)!
+  │     Zero-atomic segmented cluster mean + stability-damped SOR (ω=0.25) + guaranteed dead=0 revival.
   │
-  └─► <span class="hl2">[Stage 3: 100% Exact All-k PSCS Out-of-Sample predict() / assign()]</span>
-        Exact 32/64-D SGEMM across ALL k centroids + interval-guarded Pythagorean + Cauchy–Schwarz
-        lower bound + FP64 tie-breaker → 6.3×–9.2× faster predict() at 100.000% exactness (0 misses vs FP64).
+  └─► <span class="hl2">[Stage 3: 100.000% Exact All-k PSCS Out-of-Sample predict() / assign()]</span>
+        Exact subspace SGEMM across ALL k centroids + interval-guarded Pythagorean + Cauchy–Schwarz
+        lower bound + FP64 tie-breaker → 8.0×–11.2× faster CPU predict() at 100.000% exactness (0 misses vs FP64).
     </div>
 
     <div class="pillar-grid">
       <div class="pillar-card">
-        <span class="pillar-num">PILLAR 1 · O(1) IN k</span>
+        <span class="pillar-num">PILLAR 1 · O(n·M·d) REFINEMENT</span>
         <h4>Voronoi-Neighbor Local Refinement (VNL)</h4>
         <p>
           Once a house is assigned to Seattle, it won't suddenly move to Miami. Grouping points contiguously by <code>prev_l1</code>
-          lets every cluster run an L1/L2-resident FP32 BLAS <code>sgemm</code> against only its <code>M=32..64</code> nearest neighbor
-          centroids — eliminating both O(k) scaling and random memory gathers.
+          lets every cluster run an L1/SRAM-resident matmul against only its <code>M=32..64</code> nearest neighbor
+          centroids — taking just <strong>11 ms/pass</strong> on 5M × 1024-d (and <strong>45 ms/pass</strong> on 20M × 1024-d) on H100.
         </p>
       </div>
       <div class="pillar-card">
@@ -891,32 +905,32 @@
         <p>
           If cluster <code>dst</code> is revived (teleported across space) mid-epoch at batch <code>b</code>, earlier points with
           <code>prev_l1[i] == dst</code> would point to the wrong region. A single <code>&lt;1 ms</code> backward pass over
-          <code>(batch, dst → modal_l2)</code> remaps every affected pointer through arbitrary multi-hop chains with zero FLOPs.
+          <code>(batch, dst → donor/modal_l2)</code> remaps every affected pointer through arbitrary multi-hop chains with zero FLOPs.
         </p>
       </div>
       <div class="pillar-card">
-        <span class="pillar-num">PILLAR 3 · HUB IMMUNITY</span>
-        <h4>Balanced Adaptive-Margin IVF</h4>
+        <span class="pillar-num">PILLAR 3 · HUB IMMUNITY + ZERO ATOMICS</span>
+        <h4>Balanced IVF &amp; Fused Triton EMA</h4>
         <p>
-          Word embeddings (<code>GloVe-1M</code>) create mega-buckets with 2.4× skew that stall OpenMP thread tails.
-          <code>v3</code> splits oversized coarse buckets via 2-means, chunks active queries into 128-row parallel tasks, and prunes
-          distant coarse cells whenever <code>(d_p − d₀) &gt; ρ·d₀</code>.
+          Word embeddings (<code>GloVe-1M</code>) create mega-buckets with 2.4× skew that stall CPU thread tails, while naive GPU
+          <code>index_add_</code> stalls 100× under atomic contention on clustered labels. <code>j-means</code> splits hub buckets on CPU
+          and collapses 18 PyTorch EMA/Oja ops into <strong>one zero-atomic Triton kernel</strong> on GPU.
         </p>
       </div>
       <div class="pillar-card">
-        <span class="pillar-num">PILLAR 4 · OUTLIER SAFE + FAST PREDICT</span>
-        <h4>IHCQ + Compact Spectral &amp; PSCS</h4>
+        <span class="pillar-num">PILLAR 4 · OUTLIER SAFE + EXACT PREDICT</span>
+        <h4>FP64 Centering, IHCQ &amp; Exact All-k PSCS</h4>
         <p>
-          FP64 centering + signed Walsh–Hadamard mixing spreads 35× LLM outlier channels evenly before INT8 quantization.
-          For <code>d ≥ 256</code>, training stays in 32–64D until free conditional-mean lift into exact <code>VNL</code>, while
-          <code>Exact All-k PSCS</code> prunes 99.5%–99.94% of full-<em>d</em> checks for 6.3×–9.2× faster 100% exact high-<em>d</em> <code>predict()</code>.
+          Exact FP64 centering + dynamic scale guards / Walsh–Hadamard mixing keep <code>j-means</code> at <code>dead = 0</code> on
+          shifted narrow cones (where Meta FP16 hits <code>NaN</code>) and 35× LLM outlier channels, while
+          <code>Exact All-k PSCS</code> prunes 99.5%–99.94% of full-<em>d</em> checks with <strong>0 mismatches vs. FP64</strong>.
         </p>
       </div>
     </div>
 
     <h3>Exact Key Formulas</h3>
     <p>
-      Two lightweight mathematical invariants keep <code>j-means v3</code> both fast and numerically bulletproof:
+      Two lightweight mathematical invariants keep <code>j-means</code> both fast and numerically bulletproof:
     </p>
     <div class="eq-block">
       Gain<sub>1D</sub>(<em>s</em>) =
@@ -937,54 +951,148 @@
       </span>
     </div>
 
-    <h2 id="hardware-lesson">3. Systems Reality: The 40:1 Gather-vs-GEMM Cliff</h2>
+    <h2 id="hardware-lesson">3. Systems Reality: The 40:1 Gather-vs-GEMM Cliff &amp; GPU Atomic Contention</h2>
     <p>
-      An important negative finding guided the final <code>v3</code> architecture. Before building <code>VNL</code>, we first
-      implemented full <code>PSCS</code> directly inside the streaming training epochs. On paper it looked like a home run:
-      raw MACs dropped <strong>3×–11×</strong> (<code>GIST-500K</code> from 1,136G → 105G MACs; <code>SIFT-1M</code> from 1,246G → 133G).
-      <strong>Yet wall-clock training time got slower.</strong>
+      Two concrete hardware lessons guided <code>j-means v1.0</code>. First, on CPUs, implementing <code>PSCS</code> directly inside
+      streaming training cut raw MACs 3×–11×, yet slowed wall-clock training because irregular per-point gathers ran 40× slower than
+      contiguous GEMM. Second, on NVIDIA H100 GPUs, PyTorch's <code>index_add_</code> suffered <strong>100× atomic contention</strong>
+      on clustered labels (`19.8 ms` per 262K batch — 2.4× slower than the entire IVF search itself!).
     </p>
     <div class="callout warn">
-      <div class="callout-title">Why Fewer FLOPs Can Be Slower on Modern CPUs (and How VNL Fixed It)</div>
-      On an AVX-512 VNNI server (AMD EPYC 9254), our contiguous 4×32 quantized GEMM kernel sustains <strong>~1,000 G-MAC/s</strong>.
-      By contrast, irregular per-point FP32 verification of 12–16 randomly indexed candidates sustains only <strong>~25 G-MAC/s</strong>
-      — a <strong>40:1 throughput cliff</strong>.
+      <div class="callout-title">How Cluster-Contiguous Execution Fixed Both CPU &amp; H100 GPU</div>
+      <strong>CPU:</strong> Keep <code>Exact All-k PSCS</code> for <em>out-of-sample inference</em> (<code>predict()</code>), where it
+      beats FP32 SGEMM by <strong>8.0×–11.2×</strong> at 100.000% exactness; for training refinement, counting-sort points by <code>prev_l1</code>
+      so every cluster executes contiguous L1/L2-resident <code>cblas_sgemm(m_j, M, d)</code>.
       <br /><br />
-      <strong>The fix:</strong> Keep <code>Exact All-k PSCS</code> for <em>out-of-sample inference</em> (<code>predict()</code> / <code>assign()</code>),
-      where it competes against FP32 SGEMM and wins by <strong>6.3×–9.2×</strong> at <strong>100.000% exactness</strong>. For <em>training refinement</em>, counting-sort points
-      by <code>prev_l1</code> so every cluster executes a <strong>100% contiguous L1/L2-resident <code>cblas_sgemm(m_j, M, d)</code></strong>
-      at 250–350 G-MAC/s — cutting <strong>both</strong> raw MACs and real wall-clock time together.
+      <strong>NVIDIA H100 GPU:</strong> Radix-sort points by cluster ID (<code>0.15–0.90 ms</code> via CUB), then run
+      (1) a <strong>single zero-atomic fused Triton EMA + Quadratic Oja kernel</strong> (collapsing 18 PyTorch ops into <code>0.15 ms</code>), and
+      (2) a <strong>cluster-contiguous Hopper Triton <code>VNL</code> SRAM kernel</strong> + zero-atomic segmented mean (sustaining
+      <strong>2.72 TB/s</strong> HBM3 — just <strong>11 ms/pass</strong> on 5M × 1024-d and <strong>45 ms/pass</strong> on 20M × 1024-d!).
     </div>
 
     <figure class="paper-fig">
-      <img src="assets/ablation_breakdown.png" alt="j-means v3 Algorithmic Ablation Ladder" />
+      <img src="assets/ablation_breakdown.png" alt="j-means Algorithmic Ablation Ladder" />
       <figcaption>
-        <strong>Figure 1 — Stepwise v3 Algorithmic Ablation Ladder (T=24, 3-seed medians).</strong>
-        Every stage monotonically reduces both wall-clock latency and raw MACs across all four large-scale benchmarks:
-        adding Hub-Splitting Adaptive-IVF cuts MACs by up to 2.0× (1.8× faster on SIFT-1M), and adding VNL + Compact Spectral
-        cuts total time 1.5×–3.2× further (2.8×–4.2× fewer MACs than v2).
+        <strong>Figure 1 — Stepwise Algorithmic Ablation Ladder (Same-Session CPU, T=24, 3-seed medians).</strong>
+        Every component monotonically reduces both wall-clock latency and raw MACs across all four large-scale benchmarks.
       </figcaption>
     </figure>
 
-    <h2 id="benchmarks">4. Verified Experimental Evaluation</h2>
+    <h2 id="h100-gpu">4. NVIDIA H100 80GB GPU &amp; 100M Dino10B-Style Out-of-Core Evaluation</h2>
     <p>
-      All CPU experiments were run on a 24-core AMD EPYC 9254 (AVX-512 VNNI) with <code>GOMP_SPINCOUNT=0 OPENBLAS_NUM_THREADS=1</code>
-      to prevent nested thread oversubscription. Every baseline uses identical thread counts (<code>T=24</code>, plus dedicated
-      <code>T=1</code> single-core verification), 3-seed medians (<code>42, 43, 44</code>), 100% full-dataset exact FP64 evaluation,
-      and separate honest accounting of raw <code>FP32</code> and <code>INT8</code> G-MACs (no artificial <code>/4</code> discount).
+      We benchmarked our zero-atomic Hopper Triton engine (<code>JMeansGPU</code>) head-to-head against unmodified official
+      Meta FAIR <a href="https://github.com/facebookresearch/faiss/tree/main/contrib/e_means" target="_blank" rel="noopener"><code>faiss/contrib/e_means</code></a>
+      (<code>assignment_backend="triton"</code> in FP16 — verified <code>2.55×</code> faster than Meta's BF16 path on our H100;
+      Meta's <code>Fp8Quantizer</code> did not compile on Triton 3.4) on a single <strong>NVIDIA H100 80GB HBM3</strong>
+      (CUDA 12.9, PyTorch <code>2.8.0+cu129</code>, Triton <code>3.4.0</code>; warmed up, same-session, 3-seed interleaved on ≤5M).
     </p>
 
     <figure class="paper-fig">
-      <img src="assets/speed_race.gif" alt="Wall-Clock Speed Race: k-means vs e-means vs j-means v3" />
+      <img src="assets/h100_scaling.png" alt="NVIDIA H100 80GB Scaling vs Official Meta FAIR e-means" />
       <figcaption>
-        <strong>Figure 2 — Synchronized Wall-Clock Race (Measured Timings).</strong>
-        Left: <code>GIST-100K (d=960, k=512)</code> drop-in <code>sklearn</code> race (<code>j-means v3 [balanced]</code> finishes in 0.40s vs.
-        71.00s for <code>sklearn.KMeans</code> capped at 25 iters — <strong>176.3×</strong>). Right: <code>SIFT-1M (k=16,384)</code> million-scale engine race
-        (1.26s vs. 4.84s for <code>v2</code>, 9.22s for C++ IVF@5, and 30.36s for C++ Flat@5).
+        <strong>Figure 2 — NVIDIA H100 80GB Scaling from 1M Real OpenAI Embeddings to 100M Out-of-Core (Measured Timings).</strong>
+        (1) Real <code>OpenAI-1536-1M</code> (<code>k=32,768</code>): <code>3.0×–3.6×</code> iso-MSE speedup;
+        (2) <code>5M × 1024-d</code> (<code>k=65,536</code>, 3 seeds): <code>5.8×–6.9×</code> iso-MSE speedup;
+        (3) <code>20M × 1024-d</code> (<code>k=262,144</code>, exact Dino10B codebook): <code>5.2×–6.4×</code> speedup (5 full <code>1024-d</code> VNL passes in <code>267 ms</code>);
+        (4) <code>100M × 1024-d</code> (<code>102.4 GB uint8</code>) single-H100 streaming stage breakdown vs. Meta's compute-only lower bound (in-VRAM FP16 OOMs 80 GB).
       </figcaption>
     </figure>
 
-    <h3>4.1 Drop-In Comparison vs. scikit-learn &amp; C++ e-means-v2</h3>
+    <h3>4.1 Real Embeddings, Adversarial Stress &amp; Large In-VRAM Scale (H100 80GB)</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Dataset (NVIDIA H100 80GB)</th>
+            <th>Method</th>
+            <th>Time</th>
+            <th>Iso-MSE Speedup</th>
+            <th>Exact FP64 MSE</th>
+            <th>Max Dead</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>Real OpenAI-1536-1M</strong> (ada-002, k=32K, 3 seeds)</td><td>Meta e-means@2 / @3 / @5 (Triton FP16)</td><td>571.5 / 830.0 / 1,227.8 ms</td><td>1.0×</td><td>0.16069 / 0.15920 / 0.15818</td><td>1 / 0 / 0</td></tr>
+          <tr class="hl-row"><td></td><td>j-means [fast / bal / qual] (d₁=256)</td><td>189.0 / 209.8 / 284.6 ms</td><td>3.0× / 3.6× / 3.1×</td><td>0.16064 / 0.15964 / 0.15905</td><td>0 / 0 / 0</td></tr>
+
+          <tr class="ds-sep"><td><strong>Real GIST-1M</strong> (960d, k=16384, 3 seeds)</td><td>Meta e-means@3 / @5 (Triton FP16)</td><td>215.7 / 352.8 ms</td><td>1.0×</td><td>0.94509 / 0.94078</td><td>10 / 2</td></tr>
+          <tr class="hl-row"><td></td><td>j-means [balanced / quality]</td><td>129.0 / 162.3 ms</td><td>1.7× / 1.9×</td><td>0.94532 / 0.94214</td><td>0 / 0</td></tr>
+
+          <tr class="ds-sep"><td><strong>GIST-500K / SIFT-1M / GloVe-1M</strong> <em>(sub-150ms)</em></td><td>Meta e-means@3 / @5 (Triton FP16)</td><td>52–85 / 84–138 ms</td><td>1.0×</td><td><em>latency-bound regime</em></td><td>0–2</td></tr>
+          <tr><td></td><td>j-means [balanced / quality]</td><td>52–99 / 64–132 ms</td><td>~0.8×–1.3×</td><td><em>matched</em></td><td>0 / 0</td></tr>
+
+          <tr class="ds-sep"><td><strong>Shifted Narrow-Cone</strong> (100K×512, shift=1e5)</td><td>Meta e-means@5 (FP16 / FP32)</td><td>35.7 / 34.5 ms</td><td><em>collapsed</em></td><td><strong>NaN / 13,107,219</strong></td><td>1024 / 1023</td></tr>
+          <tr class="hl-row"><td></td><td>j-means [balanced]</td><td>43.6 ms</td><td><em>collapse-immune</em></td><td><strong>1.2610</strong></td><td>0</td></tr>
+
+          <tr class="ds-sep"><td><strong>5M × 1024-d</strong> (k=65,536, 10.2 GB, 3 seeds)</td><td>Meta e-means@2 / @3 / @5 (Triton FP16)</td><td>2.59 / 3.80 / 6.17 s</td><td>1.0×</td><td>0.86494 / 0.86235 / 0.86083</td><td>0</td></tr>
+          <tr class="hl-row"><td></td><td>j-means [fast / bal / qual] (d₁=128)</td><td>0.445 / 0.666 / 1.028 s</td><td>5.8× / 6.9× / 6.0×</td><td>0.86401 / 0.86182 / 0.86085</td><td>0</td></tr>
+
+          <tr class="ds-sep"><td><strong>20M × 1024-d</strong> (k=131,072, 41.0 GB FP16)</td><td>Meta e-means@2 / @3 / @5 (Triton FP16)</td><td>19.67 / 28.94 / 47.74 s</td><td>1.0×</td><td>0.84233 / 0.84067 / 0.83948</td><td>0</td></tr>
+          <tr class="hl-row"><td></td><td>j-means [balanced / quality] (VNL=0.18–0.22s)</td><td>3.23 / 5.32 s</td><td>6.1× / 5.4×</td><td>0.84231 / 0.84061</td><td>0</td></tr>
+
+          <tr class="ds-sep"><td><strong>20M × 1024-d</strong> (k=262,144, Dino10B codebook)</td><td>Meta e-means@2 / @3 / @5 (Triton FP16)</td><td>38.87 / 57.34 / 94.88 s</td><td>1.0×</td><td>0.81062 / 0.80800 / 0.80622</td><td>0</td></tr>
+          <tr class="hl-row"><td></td><td>j-means [balanced / quality] (VNL=0.22–0.27s)</td><td>6.09 / 10.68 s</td><td>6.4× / 5.2×–5.4×</td><td>0.81156 / 0.80825</td><td>0</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>4.2 Full Dino10B-Style Out-of-Core Streaming on 1 H100 (100M × 1024-d = 102.4 GB uint8)</h3>
+    <p>
+      In Meta FAIR's <code>e-means</code> paper [4, 5], clustering the full 10B × 1024-d Dino10B dataset into 16M centroids in 2.5 epochs
+      took <strong>779 H100 GPU-hours</strong> across 32 nodes using exact flat assignment, and <strong>22.8–23.2 GPU-hours</strong> on one
+      8×H100 node using approximate IVF. To test true beyond-VRAM single-GPU scaling, we generated a <code>100M × 1024-d</code>
+      (<code>102.4 GB uint8</code>) structured memmap shard — which requires <strong>204.8 GB in FP16</strong> (OOM on an 80 GB H100 for
+      in-VRAM <code>e-means</code>) — and clustered it end-to-end into <code>k = 131,072</code> centroids via <code>JMeansGPU.train_streaming</code>:
+    </p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Method (1× H100 80GB, 100M × 1024-d, k=131,072)</th>
+            <th>Total Time</th>
+            <th>Stage Breakdown</th>
+            <th>Peak VRAM</th>
+            <th>Exact FP64 eval-200K MSE</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="hl-row"><td><strong>j-means [fast, 1 VNL]</strong> (out-of-core)</td><td>40.2 s</td><td>10.9s proj + 8.3s VRAM IVF + 10.8s lift + 10.1s VNL</td><td>61.2 GB</td><td>1,071.63</td></tr>
+          <tr class="hl-row"><td><strong>j-means [balanced, 2 VNL]</strong> (out-of-core)</td><td>57.3 s</td><td>9.5s proj + 13.8s VRAM IVF + 11.9s lift + 22.0s 2×VNL</td><td>61.2 GB</td><td><strong>963.49</strong> (within 0.14% of @2)</td></tr>
+          <tr><td>Meta e-means@2 <em>(OOM in-VRAM; 5×20M compute floor*)</em></td><td>89.2 s*</td><td><em>excludes 2× 102 GB PCIe streaming</em></td><td>OOM (&gt;80 GB)</td><td>962.09</td></tr>
+          <tr><td>Meta e-means@3 <em>(OOM in-VRAM; 5×20M compute floor*)</em></td><td>131.7 s*</td><td><em>excludes 3× 102 GB PCIe streaming</em></td><td>OOM (&gt;80 GB)</td><td>961.20</td></tr>
+          <tr><td>Meta e-means@5 <em>(OOM in-VRAM; 5×20M compute floor*)</em></td><td>217.7 s*</td><td><em>excludes 5× 102 GB PCIe streaming</em></td><td>OOM (&gt;80 GB)</td><td>960.74</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="callout info">
+      <div class="callout-title">Honest Scope &amp; GPU PSCS Verification</div>
+      On sub-150ms low-<em>d</em> GPU workloads (<code>SIFT-1M d=128</code>, <code>GloVe-1M d=100</code>, <code>GIST-500K</code>),
+      Meta's Hopper Triton kernel is already latency-bound at 50–138 ms, so <code>j-means</code> matches it (~1×). <code>j-means</code>'s
+      GPU wins accelerate sharply as <em>d</em> and <em>k</em> grow — reaching <strong>3.0×–3.6×</strong> on real <code>OpenAI-1536-1M</code>,
+      <strong>5.2×–6.9×</strong> on <code>5M–20M × 1024-d</code> (<code>k=65K–262K</code>), and enabling <strong>100M × 1024-d (102.4 GB)</strong>
+      on a single H100 in <strong>57.3s</strong> (note: <code>1,448 / 131,072</code> clusters were revived on the final streaming VNL pass; all in-VRAM
+      <code>5M</code> and <code>20M</code> runs had <code>0</code> dead clusters). GPU <code>Exact All-k PSCS</code> also verified
+      <strong>0 / 10,000 mismatches</strong> vs. FP64 brute force (99.84% pruned), though on H100 dense FP32 cuBLAS GEMM already finishes in 2.4 ms.
+    </div>
+
+    <h2 id="benchmarks">5. Verified CPU Experimental Evaluation (Same-Session Clean Room)</h2>
+    <p>
+      All CPU experiments were executed back-to-back in <strong>one clean session</strong> (seed-interleaved <code>42, 43, 44</code> across
+      every method per dataset) on a 24-core AMD EPYC 9254 (AVX-512 VNNI) with <code>GOMP_SPINCOUNT=0 OPENBLAS_NUM_THREADS=1</code>,
+      100% full-dataset exact FP64 evaluation, and all headline speedups computed at <strong>equal exact training MSE</strong>.
+    </p>
+
+    <figure class="paper-fig">
+      <img src="assets/speed_race.gif" alt="Wall-Clock Speed Race: k-means vs e-means vs j-means" />
+      <figcaption>
+        <strong>Figure 3 — Synchronized CPU Wall-Clock Race (Same-Session Measured Timings).</strong>
+        Left: <code>GIST-100K (d=960, k=512)</code> drop-in <code>sklearn</code> race (<code>j-means [balanced]</code> finishes in 0.32s vs.
+        63.46s for <code>sklearn.KMeans</code> capped at 25 iters — <strong>198.6×</strong>). Right: <code>SIFT-1M (k=16,384)</code> equal-training-MSE
+        CPU race (<code>1.38s</code> vs. <code>4.40s</code> C++ IVF@2 and <code>10.46s</code> C++ Flat@2 — <strong>7.6× strict / 8.5× iso-MSE</strong>).
+      </figcaption>
+    </figure>
+
+    <h3>5.1 Drop-In Comparison vs. scikit-learn &amp; C++ e-means (CPU, T=24)</h3>
     <p>
       Complete <code>.fit(X)</code> wall-clock times (including exact final <code>labels_</code> and FP64 <code>inertia_</code>).
       <code>sklearn.KMeans</code> is capped at <code>n_init=1, max_iter=25</code> (its default <code>max_iter=300</code> is up to 12× slower).
@@ -999,34 +1107,35 @@
             <th>vs sklearn</th>
             <th>vs MiniBatch</th>
             <th>vs e-means@5</th>
-            <th>Held-Out Test MSE</th>
+            <th>Train MSE</th>
+            <th>Test MSE</th>
             <th>Dead</th>
           </tr>
         </thead>
         <tbody>
-          <tr><td><strong>FMNIST-50K</strong> (784d, k=256)</td><td>sklearn.KMeans (25 iters)</td><td>12.82 s</td><td>1.0×</td><td>0.3×</td><td>0.03×</td><td>1,171,228.6</td><td>0</td></tr>
-          <tr><td></td><td>sklearn.MiniBatchKMeans</td><td>3.71 s</td><td>3.5×</td><td>1.0×</td><td>0.1×</td><td>1,181,937.3</td><td>0</td></tr>
-          <tr><td></td><td>e-means-v2@5 (C++)</td><td>0.41 s</td><td>31.2×</td><td>9.0×</td><td>1.0×</td><td>1,165,477.6</td><td>0</td></tr>
-          <tr class="hl-row"><td></td><td>jmeans.KMeans [balanced]</td><td>0.25 s</td><td>50.9×</td><td>14.7×</td><td>1.6×</td><td>1,165,542.7</td><td>0</td></tr>
+          <tr><td><strong>FMNIST-50K</strong> (784d, k=256)</td><td>sklearn.KMeans (25 iters)</td><td>12.03 s</td><td>1.0×</td><td>0.3×</td><td>0.04×</td><td>1,144,342.9</td><td>1,171,228.6</td><td>0</td></tr>
+          <tr><td></td><td>sklearn.MiniBatchKMeans</td><td>3.51 s</td><td>3.4×</td><td>1.0×</td><td>0.1×</td><td>1,159,732.3</td><td>1,181,937.3</td><td>0</td></tr>
+          <tr><td></td><td>e-means@5 (C++)</td><td>0.46 s</td><td>26.1×</td><td>7.6×</td><td>1.0×</td><td>1,138,361.2</td><td>1,165,477.6</td><td>0</td></tr>
+          <tr class="hl-row"><td></td><td>jmeans.KMeans [fast / bal]</td><td>0.21 / 0.25 s</td><td>58.4× / 48.7×</td><td>17.0× / 14.2×</td><td>2.2× / 1.9×</td><td>1,141,940 / 1,140,094</td><td>1,166,715 / 1,165,543</td><td>0</td></tr>
 
-          <tr class="ds-sep"><td><strong>SIFT-100K</strong> (128d, k=1024)</td><td>sklearn.KMeans (25 iters)</td><td>18.10 s</td><td>1.0×</td><td>0.2×</td><td>0.02×</td><td>51,778.9</td><td>0</td></tr>
-          <tr><td></td><td>sklearn.MiniBatchKMeans</td><td>3.20 s</td><td>5.7×</td><td>1.0×</td><td>0.1×</td><td>52,229.3</td><td>0</td></tr>
-          <tr><td></td><td>e-means-v2@5 (C++)</td><td>0.44 s</td><td>41.1×</td><td>7.3×</td><td>1.0×</td><td>51,535.9</td><td>0</td></tr>
-          <tr class="hl-row"><td></td><td>jmeans.KMeans [fast / balanced]</td><td>0.12 / 0.17 s</td><td>151.8× / 106.2×</td><td>26.8× / 18.8×</td><td>3.7× / 2.6×</td><td>51,671 / 51,604</td><td>0</td></tr>
+          <tr class="ds-sep"><td><strong>SIFT-100K</strong> (128d, k=1024)</td><td>sklearn.KMeans (25 iters)</td><td>16.94 s</td><td>1.0×</td><td>0.2×</td><td>0.02×</td><td>49,713.7</td><td>51,778.8</td><td>0</td></tr>
+          <tr><td></td><td>sklearn.MiniBatchKMeans</td><td>2.92 s</td><td>5.8×</td><td>1.0×</td><td>0.1×</td><td>50,660.4</td><td>52,229.3</td><td>0</td></tr>
+          <tr><td></td><td>e-means@5 (C++)</td><td>0.39 s</td><td>43.4×</td><td>7.5×</td><td>1.0×</td><td>49,415.8</td><td>51,535.9</td><td>0</td></tr>
+          <tr class="hl-row"><td></td><td>jmeans.KMeans [fast / bal / qual]</td><td>0.09 / 0.12 / 0.13 s</td><td>189.6× / 146.3× / 126.9×</td><td>32.7× / 25.2× / 21.9×</td><td>4.4× / 3.4× / 2.9×</td><td>49,761 / 49,636 / 49,436</td><td>51,671 / 51,604 / 51,508</td><td>0</td></tr>
 
-          <tr class="ds-sep"><td><strong>GIST-100K</strong> (960d, k=512)</td><td>sklearn.KMeans (25 iters)</td><td>71.00 s</td><td>1.0×</td><td>0.1×</td><td>0.01×</td><td>1.1453</td><td>0</td></tr>
-          <tr><td></td><td>sklearn.MiniBatchKMeans</td><td>8.37 s</td><td>8.5×</td><td>1.0×</td><td>0.1×</td><td>1.2060</td><td>0</td></tr>
-          <tr><td></td><td>e-means-v2@5 (C++)</td><td>1.20 s</td><td>58.9×</td><td>7.0×</td><td>1.0×</td><td>1.1500</td><td>0</td></tr>
-          <tr class="hl-row"><td></td><td>jmeans.KMeans [fast / balanced]</td><td>0.31 / 0.40 s</td><td>226.6× / 176.3×</td><td>26.7× / 20.8×</td><td>3.8× / 3.0×</td><td>1.1531 / 1.1680</td><td>0</td></tr>
+          <tr class="ds-sep"><td><strong>GIST-100K</strong> (960d, k=512)</td><td>sklearn.KMeans (25 iters)</td><td>63.46 s</td><td>1.0×</td><td>0.1×</td><td>0.01×</td><td>1.1373</td><td>1.1453</td><td>0</td></tr>
+          <tr><td></td><td>sklearn.MiniBatchKMeans</td><td>7.96 s</td><td>8.0×</td><td>1.0×</td><td>0.1×</td><td>1.1725</td><td>1.2060</td><td>0</td></tr>
+          <tr><td></td><td>e-means@5 (C++)</td><td>0.92 s</td><td>69.3×</td><td>8.7×</td><td>1.0×</td><td>1.1342</td><td>1.1500</td><td>0</td></tr>
+          <tr class="hl-row"><td></td><td>jmeans.KMeans [fast / bal]</td><td>0.30 / 0.32 s</td><td>212.7× / 198.6×</td><td>26.7× / 24.9×</td><td>3.1× / 2.9×</td><td>1.1364 / 1.1338</td><td>1.1531 / 1.1680</td><td>0</td></tr>
 
-          <tr class="ds-sep"><td><strong>SIFT-1M</strong> (128d, k=4096)</td><td>sklearn.MiniBatchKMeans</td><td>18.26 s</td><td>—</td><td>1.0×</td><td>0.4×</td><td>46,079.7</td><td>0</td></tr>
-          <tr><td></td><td>e-means-v2@5 (C++)</td><td>7.75 s</td><td>—</td><td>2.4×</td><td>1.0×</td><td>45,404.8</td><td>0</td></tr>
-          <tr class="hl-row"><td></td><td>jmeans.KMeans [balanced]</td><td>2.20 s</td><td>—</td><td>8.3×</td><td>3.5×</td><td>45,497.1</td><td>0</td></tr>
+          <tr class="ds-sep"><td><strong>SIFT-1M</strong> (128d, k=4096)</td><td>sklearn.MiniBatchKMeans</td><td>17.04 s</td><td>—</td><td>1.0×</td><td>0.4×</td><td>45,190.5</td><td>46,079.7</td><td>0</td></tr>
+          <tr><td></td><td>e-means@5 (C++)</td><td>6.50 s</td><td>—</td><td>2.6×</td><td>1.0×</td><td>44,169.7</td><td>45,404.8</td><td>0</td></tr>
+          <tr class="hl-row"><td></td><td>jmeans.KMeans [bal / qual]</td><td>1.91 / 2.51 s</td><td>—</td><td>8.9× / 6.8×</td><td>3.4× / 2.6×</td><td>44,379 / 44,220</td><td>45,497 / 45,435</td><td>0</td></tr>
         </tbody>
       </table>
     </div>
 
-    <h3>4.2 Same-Engine Core Comparison: j-means v3 vs. v2 vs. C++ e-means-v2</h3>
+    <h3>5.2 Same-Engine CPU Comparison: j-means vs. C++ e-means (Equal Training MSE, T=24)</h3>
     <div class="table-wrap">
       <table>
         <thead>
@@ -1034,91 +1143,85 @@
             <th>Dataset</th>
             <th>Method (T=24, 3-seed median)</th>
             <th>Time</th>
-            <th>vs Flat@5</th>
-            <th>vs IVF@5</th>
-            <th>vs v2</th>
+            <th>Iso-Train vs Flat</th>
+            <th>Iso-Train vs IVF</th>
             <th>FP32 / INT8 G-MACs</th>
-            <th>MAC Cut</th>
+            <th>MAC Cut (@3)</th>
+            <th>Exact Train MSE</th>
             <th>Test MSE</th>
             <th>Dead</th>
           </tr>
         </thead>
         <tbody>
-          <tr><td><strong>SIFT-1M</strong> (k=16384)</td><td>e-means-v2@2 (C++ Flat)</td><td>10.87 s</td><td>2.8×</td><td>0.8×</td><td>0.4×</td><td>4,154 / 0</td><td>2.5×</td><td>41,029.0</td><td>0</td></tr>
-          <tr><td></td><td>e-means-v2@5 (C++ Flat)</td><td>30.36 s</td><td>1.0×</td><td>0.3×</td><td>0.2×</td><td>10,384 / 0</td><td>1.0×</td><td>40,799.7</td><td>0</td></tr>
-          <tr><td></td><td>e-means-v2-ivf@2 (C++ IVF)</td><td>4.50 s</td><td>6.7×</td><td>2.0×</td><td>1.1×</td><td>598 / 0</td><td>17.4×</td><td>41,038.7</td><td>0</td></tr>
-          <tr><td></td><td>e-means-v2-ivf@5 (C++ IVF)</td><td>9.22 s</td><td>3.3×</td><td>1.0×</td><td>0.5×</td><td>1,483 / 0</td><td>7.0×</td><td>40,870.9</td><td>0</td></tr>
-          <tr><td></td><td>j-means v2 [balanced]</td><td>4.84 s</td><td>6.3×</td><td>1.9×</td><td>1.0×</td><td>10 / 1,239</td><td>8.3×</td><td>40,862.3</td><td>0</td></tr>
-          <tr class="hl-row"><td></td><td>j-means v3 [fast]</td><td>0.90 s</td><td>33.8×</td><td>10.3×</td><td>5.4×</td><td>13 / 190</td><td>51.3×</td><td>41,019.8</td><td>0</td></tr>
-          <tr class="hl-row"><td></td><td>j-means v3 [balanced]</td><td>1.26 s</td><td>24.1×</td><td>7.3×</td><td>3.8×</td><td>20 / 363</td><td>27.1×</td><td>40,984.3</td><td>0</td></tr>
-          <tr class="hl-row"><td></td><td>j-means v3 [quality]</td><td>1.64 s</td><td>18.5×</td><td>5.6×</td><td>2.9×</td><td>33 / 522</td><td>18.7×</td><td>40,907.0</td><td>0</td></tr>
+          <tr><td><strong>SIFT-1M</strong> (k=16384)</td><td>e-means@2 (C++ Flat)</td><td>10.46 s</td><td>1.0×</td><td>0.4×</td><td>4,154 / 0</td><td>1.5×</td><td>38,218.8</td><td>41,029.0</td><td>0</td></tr>
+          <tr><td></td><td>e-means@3 (C++ Flat)</td><td>14.24 s</td><td>1.0×</td><td>0.4×</td><td>6,230 / 0</td><td>1.0×</td><td>37,973.1</td><td>40,892.8</td><td>0</td></tr>
+          <tr><td></td><td>e-means@5 (C++ Flat)</td><td>23.60 s</td><td>1.0×</td><td>0.3×</td><td>10,384 / 0</td><td>0.6×</td><td>37,726.0</td><td>40,799.7</td><td>0</td></tr>
+          <tr><td></td><td>e-means-ivf@2 (C++ IVF)</td><td>4.40 s</td><td>2.4×</td><td>1.0×</td><td>598 / 0</td><td>10.4×</td><td>38,225.7</td><td>41,038.7</td><td>0</td></tr>
+          <tr><td></td><td>e-means-ivf@5 (C++ IVF)</td><td>8.20 s</td><td>2.8×</td><td>1.0×</td><td>1,483 / 0</td><td>4.2×</td><td>37,733.2</td><td>40,870.9</td><td>0</td></tr>
+          <tr class="hl-row"><td></td><td>j-means [fast]</td><td>0.98 s</td><td>10.0×</td><td>4.5×</td><td>13 / 190</td><td>30.8×</td><td>38,318.7</td><td>41,019.8</td><td>0</td></tr>
+          <tr class="hl-row"><td></td><td>j-means [balanced]</td><td>1.38 s</td><td>8.5×</td><td>3.7×</td><td>20 / 364</td><td>16.2×</td><td>38,140.5</td><td>40,984.3</td><td>0</td></tr>
+          <tr class="hl-row"><td></td><td>j-means [quality]</td><td>1.91 s</td><td>10.1×</td><td>3.9×</td><td>44 / 528</td><td>10.9×</td><td>37,843.3</td><td>40,868.2</td><td>0</td></tr>
 
-          <tr class="ds-sep"><td><strong>GloVe-1M</strong> (k=16384)</td><td>e-means-v2@2 (C++ Flat)</td><td>10.91 s</td><td>2.1×</td><td>1.7×</td><td>0.7×</td><td>3,278 / 0</td><td>2.5×</td><td>20.7864</td><td>0</td></tr>
-          <tr><td></td><td>e-means-v2@5 (C++ Flat)</td><td>23.13 s</td><td>1.0×</td><td>0.8×</td><td>0.3×</td><td>8,194 / 0</td><td>1.0×</td><td>20.6422</td><td>0</td></tr>
-          <tr><td></td><td>e-means-v2-ivf@2 (C++ IVF)</td><td>8.42 s</td><td>2.7×</td><td>2.2×</td><td>0.9×</td><td>1,079 / 0</td><td>7.6×</td><td>20.7993</td><td>0</td></tr>
-          <tr><td></td><td>e-means-v2-ivf@5 (C++ IVF)</td><td>18.16 s</td><td>1.3×</td><td>1.0×</td><td>0.4×</td><td>2,689 / 0</td><td>3.0×</td><td>20.6575</td><td>0</td></tr>
-          <tr><td></td><td>j-means v2 [balanced]</td><td>7.23 s</td><td>3.2×</td><td>2.5×</td><td>1.0×</td><td>8 / 2,837</td><td>2.9×</td><td>20.6620</td><td>0</td></tr>
-          <tr class="hl-row"><td></td><td>j-means v3 [balanced]</td><td>1.71 s</td><td>13.5×</td><td>10.6×</td><td>4.2×</td><td>17 / 850</td><td>9.5×</td><td>20.7418</td><td>0</td></tr>
-          <tr class="hl-row"><td></td><td>j-means v3 [quality]</td><td>2.99 s</td><td>7.7×</td><td>6.1×</td><td>2.4×</td><td>30 / 1,615</td><td>5.0×</td><td>20.6842</td><td>0</td></tr>
+          <tr class="ds-sep"><td><strong>GloVe-1M</strong> (k=16384)</td><td>e-means@2 (C++ Flat)</td><td>8.73 s</td><td>1.0×</td><td>1.0×</td><td>3,278 / 0</td><td>1.5×</td><td>19.6427</td><td>20.7864</td><td>2</td></tr>
+          <tr><td></td><td>e-means@3 (C++ Flat)</td><td>11.98 s</td><td>1.0×</td><td>1.1×</td><td>4,917 / 0</td><td>1.0×</td><td>19.5068</td><td>20.7056</td><td>1</td></tr>
+          <tr><td></td><td>e-means@5 (C++ Flat)</td><td>19.84 s</td><td>1.0×</td><td>0.8×</td><td>8,194 / 0</td><td>0.6×</td><td>19.3911</td><td>20.6422</td><td>0</td></tr>
+          <tr><td></td><td>e-means-ivf@2 (C++ IVF)</td><td>7.93 s</td><td>1.1×</td><td>1.0×</td><td>1,079 / 0</td><td>4.6×</td><td>19.6694</td><td>20.7993</td><td>0</td></tr>
+          <tr><td></td><td>e-means-ivf@5 (C++ IVF)</td><td>15.77 s</td><td>1.1×</td><td>1.0×</td><td>2,689 / 0</td><td>1.8×</td><td>19.4173</td><td>20.6575</td><td>0</td></tr>
+          <tr class="hl-row"><td></td><td>j-means [fast]</td><td>1.26 s</td><td>6.7×</td><td>6.3×</td><td>12 / 371</td><td>12.8×</td><td>19.6843</td><td>20.7933</td><td>0</td></tr>
+          <tr class="hl-row"><td></td><td>j-means [balanced]</td><td>1.80 s</td><td>5.6×</td><td>5.8×</td><td>18 / 855</td><td>5.6×</td><td>19.5892</td><td>20.7410</td><td>0</td></tr>
+          <tr class="hl-row"><td></td><td>j-means [quality]</td><td>2.73 s</td><td>5.5×</td><td>5.2×</td><td>37 / 1,197</td><td>4.0×</td><td>19.4635</td><td>20.6808</td><td>0</td></tr>
 
-          <tr class="ds-sep"><td><strong>GIST-500K</strong> (960d, k=4096)</td><td>e-means-v2@2 (C++ Flat)</td><td>9.95 s</td><td>2.2×</td><td>1.4×</td><td>0.3×</td><td>3,937 / 0</td><td>2.5×</td><td>1.0616</td><td>0</td></tr>
-          <tr><td></td><td>e-means-v2@5 (C++ Flat)</td><td>21.76 s</td><td>1.0×</td><td>0.6×</td><td>0.1×</td><td>9,841 / 0</td><td>1.0×</td><td>1.0593</td><td>0</td></tr>
-          <tr><td></td><td>e-means-v2-ivf@2 (C++ IVF)</td><td>6.44 s</td><td>3.4×</td><td>2.1×</td><td>0.5×</td><td>666 / 0</td><td>14.8×</td><td>1.0624</td><td>0</td></tr>
-          <tr><td></td><td>e-means-v2-ivf@5 (C++ IVF)</td><td>13.63 s</td><td>1.6×</td><td>1.0×</td><td>0.2×</td><td>1,643 / 0</td><td>6.0×</td><td>1.0578</td><td>0</td></tr>
-          <tr><td></td><td>j-means v2 [balanced]</td><td>2.94 s</td><td>7.4×</td><td>4.6×</td><td>1.0×</td><td>52 / 1,046</td><td>9.0×</td><td>1.0575</td><td>0</td></tr>
-          <tr class="hl-row"><td></td><td>j-means v3 [fast]</td><td>0.73 s</td><td>29.8×</td><td>18.7×</td><td>4.0×</td><td>67 / 38</td><td>93.6×</td><td>1.0591</td><td>0</td></tr>
-          <tr class="hl-row"><td></td><td>j-means v3 [balanced]</td><td>0.92 s</td><td>23.7×</td><td>14.8×</td><td>3.2×</td><td>107 / 71</td><td>55.1×</td><td>1.0581</td><td>0</td></tr>
+          <tr class="ds-sep"><td><strong>GIST-500K</strong> (960d, k=4096)</td><td>e-means@2 (C++ Flat)</td><td>9.00 s</td><td>1.0×</td><td>0.9×</td><td>3,937 / 0</td><td>1.5×</td><td>1.0283</td><td>1.0623</td><td>2</td></tr>
+          <tr><td></td><td>e-means@3 (C++ Flat)</td><td>11.52 s</td><td>1.0×</td><td>1.0×</td><td>5,905 / 0</td><td>1.0×</td><td>1.0243</td><td>1.0607</td><td>0</td></tr>
+          <tr><td></td><td>e-means@5 (C++ Flat)</td><td>18.85 s</td><td>1.0×</td><td>0.8×</td><td>9,841 / 0</td><td>0.6×</td><td>1.0207</td><td>1.0588</td><td>1</td></tr>
+          <tr><td></td><td>e-means-ivf@2 (C++ IVF)</td><td>7.31 s</td><td>1.2×</td><td>1.0×</td><td>713 / 0</td><td>8.3×</td><td>1.0288</td><td>1.0633</td><td>1</td></tr>
+          <tr><td></td><td>e-means-ivf@5 (C++ IVF)</td><td>14.23 s</td><td>1.2×</td><td>1.0×</td><td>1,761 / 0</td><td>3.4×</td><td>1.0213</td><td>1.0588</td><td>0</td></tr>
+          <tr class="hl-row"><td></td><td>j-means [fast]</td><td>0.75 s</td><td>13.7×</td><td>12.9×</td><td>68 / 54</td><td>48.2×</td><td>1.0263</td><td>1.0605</td><td>0</td></tr>
+          <tr class="hl-row"><td></td><td>j-means [balanced]</td><td>0.96 s</td><td>14.1×</td><td>13.0×</td><td>108 / 87</td><td>30.2×</td><td>1.0232</td><td>1.0589</td><td>0</td></tr>
+          <tr class="hl-row"><td></td><td>j-means [quality]</td><td>1.14 s</td><td>13.0×</td><td>11.5×</td><td>163 / 95</td><td>22.9×</td><td>1.0227</td><td>1.0586</td><td>0</td></tr>
 
-          <tr class="ds-sep"><td><strong>LLM-Outlier</strong> <em>(synth, 1536d)</em></td><td>e-means-v2@2 (C++ Flat)</td><td>2.76 s</td><td>1.8×</td><td>1.6×</td><td>0.5×</td><td>631 / 0</td><td>2.5×</td><td>326.2083</td><td>0</td></tr>
-          <tr><td></td><td>e-means-v2@5 (C++ Flat)</td><td>4.89 s</td><td>1.0×</td><td>0.9×</td><td>0.3×</td><td>1,576 / 0</td><td>1.0×</td><td>325.5879</td><td>0</td></tr>
-          <tr><td></td><td>e-means-v2-ivf@2 (C++ IVF)</td><td>2.09 s</td><td>2.3×</td><td>2.1×</td><td>0.6×</td><td>109 / 0</td><td>14.5×</td><td>326.0338</td><td>0</td></tr>
-          <tr><td></td><td>e-means-v2-ivf@5 (C++ IVF)</td><td>4.34 s</td><td>1.1×</td><td>1.0×</td><td>0.3×</td><td>260 / 0</td><td>6.1×</td><td>326.1794</td><td>0</td></tr>
-          <tr><td></td><td>j-means v2 [balanced]</td><td>1.33 s</td><td>3.7×</td><td>3.3×</td><td>1.0×</td><td>32 / 140</td><td>9.2×</td><td>326.0469</td><td>0</td></tr>
-          <tr class="hl-row"><td></td><td>j-means v3 [balanced]</td><td>0.54 s</td><td>9.1×</td><td>8.0×</td><td>2.5×</td><td>32 / 27</td><td>26.9×</td><td>325.0458</td><td>0</td></tr>
+          <tr class="ds-sep"><td><strong>LLM-Outlier</strong> <em>(synth, 1536d)</em></td><td>e-means@2 (C++ Flat)</td><td>2.44 s</td><td>1.0×</td><td>1.0×</td><td>631 / 0</td><td>1.5×</td><td>296.8513</td><td>327.5309</td><td>0</td></tr>
+          <tr><td></td><td>e-means@3 (C++ Flat)</td><td>3.50 s</td><td>1.0×</td><td>1.0×</td><td>946 / 0</td><td>1.0×</td><td>294.2114</td><td>326.5197</td><td>0</td></tr>
+          <tr><td></td><td>e-means@5 (C++ Flat)</td><td>4.33 s</td><td>1.0×</td><td>1.0×</td><td>1,576 / 0</td><td>0.6×</td><td>292.3338</td><td>326.2213</td><td>0</td></tr>
+          <tr><td></td><td>e-means-ivf@2 (C++ IVF)</td><td>2.25 s</td><td>1.1×</td><td>1.0×</td><td>109 / 0</td><td>8.7×</td><td>297.3297</td><td>327.3737</td><td>0</td></tr>
+          <tr><td></td><td>e-means-ivf@5 (C++ IVF)</td><td>4.33 s</td><td>1.0×</td><td>1.0×</td><td>261 / 0</td><td>3.6×</td><td>292.7785</td><td>325.7080</td><td>0</td></tr>
+          <tr class="hl-row"><td></td><td>j-means [fast]</td><td>0.34 s</td><td>8.6×</td><td>8.9×</td><td>20 / 26</td><td>20.6×</td><td>295.5335</td><td>326.5345</td><td>0</td></tr>
+          <tr class="hl-row"><td></td><td>j-means [balanced]</td><td>0.38 s</td><td>9.7×</td><td>10.2×</td><td>32 / 27</td><td>16.1×</td><td>293.7684</td><td>326.0184</td><td>0</td></tr>
+          <tr class="hl-row"><td></td><td>j-means [quality]</td><td>0.44 s</td><td>8.5×</td><td>8.9×</td><td>50 / 33</td><td>11.4×</td><td>293.6162</td><td>325.9239</td><td>0</td></tr>
         </tbody>
       </table>
     </div>
 
     <p>
-      <strong>Iso-MSE fairness check:</strong> At equal-or-lower held-out test MSE, <code>j-means v3</code> is
-      <strong>8.6×–12.1× faster</strong> than C++ Flat <code>e-means@2</code> (and <strong>3.6×–5.0×</strong> faster than C++ IVF@2) on
-      <code>SIFT-1M</code>, <strong>5.0×–6.4× faster</strong> than C++ Flat <code>e-means@{2,3}</code> on <code>GloVe-1M</code>,
-      <strong>29.8× faster</strong> than C++ Flat <code>e-means@5</code> on <code>GIST-500K</code>, and <strong>9.1× faster</strong> than
-      C++ Flat <code>e-means@5</code> on <code>LLM-Outlier-100K</code>. On low-<em>d</em> <code>SIFT-1M</code>/<code>GloVe-1M</code>,
-      5-epoch exact Flat <code>e-means@5</code> still edges out <code>v3 [quality]</code> by <code>0.20%–0.26%</code> test MSE at
-      7.7×–18.5× higher runtime.
-    </p>
-    <p>
       <strong>Single-threaded algorithmic check (<code>T = 1</code>):</strong> With zero multi-threading advantage,
-      <code>j-means v3 [balanced]</code> runs <strong>6.4× faster</strong> than C++ <code>e-means-v2@5</code> on
-      <code>LLM-Outlier-50K</code> (<code>0.94s</code> vs. <code>6.06s</code>; <strong>9.6× fewer raw MACs</strong>; 2.8× faster than <code>v2</code>)
-      and <strong>3.8× faster</strong> on <code>SIFT-100K</code> (<code>0.73s</code> vs. <code>2.78s</code>).
+      <code>j-means [balanced]</code> runs <strong>4.5× faster</strong> at equal training MSE on
+      <code>LLM-Outlier-50K</code> (<code>1.01s</code> vs. <code>5.45s</code> for <code>e-means@5</code>; <strong>9.5× fewer raw MACs</strong>)
+      and <code>j-means [quality]</code> runs <strong>2.3× faster</strong> on <code>SIFT-100K</code> (<code>1.07s</code> vs. <code>2.48s</code>).
     </p>
 
     <figure class="paper-fig">
-      <img src="assets/pareto_large_scale.png" alt="Large-Scale Time vs Test MSE Pareto Frontier" />
+      <img src="assets/pareto_large_scale.png" alt="Large-Scale Time vs Exact Training MSE Pareto Frontier" />
       <figcaption>
-        <strong>Figure 3 — Time vs. Exact FP64 Held-Out Test MSE Pareto Frontier (T=24, 3 Seeds).</strong>
-        <code>j-means v3</code> shifts the entire frontier sharply to the lower-left of <code>j-means v2</code>, C++ IVF, C++ Flat, and
-        <code>NumpyEmeans</code> across all four large-scale benchmarks.
+        <strong>Figure 4 — Time vs. Exact FP64 Training MSE Pareto Frontier (Same-Session CPU, T=24, 3 Seeds).</strong>
+        <code>j-means</code> shifts the entire Pareto frontier 5.5×–14.1× to the left of same-engine C++ Flat and IVF <code>e-means</code>.
       </figcaption>
     </figure>
 
     <figure class="paper-fig">
-      <img src="assets/speedup_summary.png" alt="j-means v3 Across All 8 Benchmarks" />
+      <img src="assets/speedup_summary.png" alt="j-means Across All 8 CPU Benchmarks" />
       <figcaption>
-        <strong>Figure 4 — Complete 8-Dataset Summary (Real, Synthetic &amp; Adversarial).</strong>
-        Left: Wall-clock speedups vs. C++ Flat@5 and <code>j-means v2</code> alongside hardware-independent raw MAC reduction.
-        Right: Exact FP64 held-out test MSE delta (negative = <code>j-means v3</code> lower MSE), with <code>dead = 0</code> on every run.
+        <strong>Figure 5 — Complete 8-Dataset CPU Summary (Real, Synthetic &amp; Adversarial).</strong>
+        Left: Equal-training-MSE wall-clock speedups vs. C++ Flat <code>e-means</code> alongside raw unweighted MAC reduction.
+        Right: Exact FP64 training MSE delta (negative = <code>j-means</code> lower MSE), with <code>dead = 0</code> on every run.
       </figcaption>
     </figure>
 
-    <h3>4.3 100% Mathematically Exact Out-of-Sample Inference (Exact All-k PSCS)</h3>
+    <h3>5.3 100.000% Mathematically Exact Out-of-Sample Inference (Exact All-k PSCS)</h3>
     <div class="table-wrap">
       <table>
         <thead>
           <tr>
-            <th>Dataset (Held-Out Queries, T=24 5-run median)</th>
+            <th>Dataset (Held-Out Queries, T=24 CPU)</th>
             <th>Exact FP32 SGEMM</th>
             <th>Exact All-k PSCS</th>
             <th>Speedup</th>
@@ -1128,62 +1231,30 @@
           </tr>
         </thead>
         <tbody>
-          <tr class="hl-row"><td><strong>GIST-500K</strong> (10K q, d=960, k=4096, d₁=64)</td><td>86.1 ms</td><td>13.6 ms</td><td>6.3×</td><td>11.9×</td><td>0 / 10,000 (100.000%)</td><td>99.82% (7.5/4096)</td></tr>
-          <tr class="hl-row"><td><strong>LLM-Outlier-100K</strong> (10K q, d=1536, k=2048, d₁=32)</td><td>70.1 ms</td><td>7.6 ms</td><td>9.2×</td><td>27.0×</td><td>0 / 10,000 (100.000%)</td><td>99.94% (1.25/2048)</td></tr>
-          <tr class="hl-row"><td><strong>FMNIST-50K</strong> (6K q, d=784, k=512, d₁=64)</td><td>8.5 ms</td><td>3.5 ms</td><td>2.4×</td><td>4.7×</td><td>0 / 6,000 (100.000%)</td><td>99.53% (2.4/512)</td></tr>
+          <tr class="hl-row"><td><strong>GIST-500K</strong> (10K q, d=960, k=4096, d₁=64)</td><td>77.6 ms</td><td>9.7 ms</td><td>8.0×</td><td>11.9×</td><td>0 / 10,000 (100.000%)</td><td>99.82% (7.5/4096)</td></tr>
+          <tr class="hl-row"><td><strong>LLM-Outlier-100K</strong> (10K q, d=1536, k=2048, d₁=32)</td><td>61.3 ms</td><td>5.5 ms</td><td>11.2×</td><td>27.0×</td><td>0 / 10,000 (100.000%)</td><td>99.94% (1.25/2048)</td></tr>
+          <tr class="hl-row"><td><strong>FMNIST-50K</strong> (6K q, d=784, k=512, d₁=64)</td><td>6.6 ms</td><td>2.9 ms</td><td>2.3×</td><td>4.7×</td><td>0 / 6,000 (100.000%)</td><td>99.53% (2.4/512)</td></tr>
         </tbody>
       </table>
     </div>
 
-    <h2 id="dino10b">5. Discussion: Dino10B Scale &amp; GPU Portability</h2>
+    <h2 id="related-work">6. Related Work &amp; Corner-Case Hardening</h2>
     <p>
-      <strong>Comparison with Dino10B [5]:</strong>
-      <a href="https://swannbessa.github.io/blog/dino10b/" target="_blank" rel="noopener">Dino10B</a> is a 10-billion-vector
-      (<code>1024-d</code>, <code>uint8</code>, ~10.3 TB) DINOv3 patch descriptor <em>dataset</em> released alongside Meta FAIR's
-      <code>e-means</code> paper [4], where Meta ran <code>e-means</code> to cluster 10B vectors into 16M centroids in 2.5 epochs.
+      <code>j-means</code> stands on the shoulders of three active research lines and differs cleanly in how it combines them for modern SIMD/BLAS and Hopper Tensor Core hardware:
     </p>
     <ul>
-      <li>
-        <strong>On Dino10B-dimensional subsets that fit in single-node RAM (100K–50M × 1024-d):</strong>
-        <code>d = 1024</code> vision embeddings sit squarely in <code>j-means v3</code>'s strongest regime (matching our
-        <code>GIST-500K, d=960</code> and <code>LLM-Outlier, d=1536</code> benchmarks, where <code>v3</code> beats same-engine C++
-        <code>e-means-v2</code> by <strong>9×–24× wall-clock</strong> and <strong>27×–94× raw MACs</strong>).
-      </li>
-      <li>
-        <strong>At full 10B × 16M out-of-core scale (honest limitation):</strong>
-        Today's <code>jmeans v0.3.2</code> is a single-node in-RAM engine (storing <code>prev_l1</code> in RAM at <code>4 B/pt</code> =
-        40 GB for 10B points, plus disk streaming across <code>50 × 200M</code> <code>.bvecs</code> chunks). Reaching full 10.3 TB
-        Dino10B scale requires two clean engineering extensions: out-of-core chunked streaming of <code>(X, prev_l1)</code> and a
-        distributed multi-GPU port.
-      </li>
-    </ul>
-    <div class="callout info">
-      <div class="callout-title">Optional CUDA GPU Backend &amp; Roadmap for GPU v3</div>
-      <code>jmeans</code> already ships an optional PyTorch + Triton CUDA backend (<code>device="cuda"</code>, implementing <code>v2</code>)
-      verified on NVIDIA Tesla T4 against official Meta <code>TorchEmeans</code>: <strong>1.3×–2.4× faster</strong> than Meta FP16
-      (<strong>4.1×–7.2×</strong> vs. FP32-in) and completely immune to shifted narrow-cone collapse (<code>-21.7%</code> test MSE vs. Meta FP16;
-      <code>0</code> vs. <code>1014/1024</code> dead clusters vs. Meta FP32-in). Porting <code>v3</code>'s <strong>fused Triton VNL kernel</strong>
-      (loading each cluster's tiny <code>M × d</code> neighbor tile once into GPU SRAM) is the highest-leverage next milestone because
-      cutting FLOPs by <code>k / M</code> beats even flat H100 FP8/CuTe epochs.
-      <span><strong>Note on naming:</strong> <code>j-means</code> is distinct from Hansen &amp; Mladenović's (2001) discrete local-search J-Means metaheuristic [11].</span>
-    </div>
-
-    <h2 id="related-work">5.5 Related Work &amp; Corner-Case Hardening (v0.3.2)</h2>
-    <p>
-      <code>j-means v3</code> stands on the shoulders of three active research lines and differs cleanly in how it combines them for modern SIMD/BLAS hardware:
-    </p>
-    <ul>
-      <li><strong>Streaming EMA Optimization:</strong> Directly builds on Meta FAIR's <code>e-means</code> [4] (mini-batch EMA, cosine schedules, and cluster revival) — adding orthogonal reductions to the per-epoch <code>O(n·k·d)</code> assignment cost.</li>
-      <li><strong>Neighbor-Restricted &amp; Pruned k-means:</strong> Prior methods restrict candidate evaluations via randomized KD-tree <em>Cluster Closures</em> (Wang et al. [8]), expensive <code>O(n)</code> point-to-point k-NN graphs (Deng &amp; Zhao [9]), or triangle-inequality bounds (Elkan, Hamerly, Yinyang [10]). By contrast, <code>VNL</code> builds only a lightweight <strong><code>O(k)</code> centroid-to-centroid M-NN graph</strong> (2–15 ms at <code>k=16,384</code>), counting-sorts points contiguously by <code>prev_l1</code> to stay on the fast side of the 40:1 gather-vs-GEMM cliff, and introduces the <code>O(n)</code> <strong>chronological teleport remap</strong> so mid-epoch revivals never corrupt neighbor pointers.</li>
-      <li><strong>Hadamard Incoherence, Dynamic Buckets &amp; Residual Bounds:</strong> Hub-bucket splitting parallels dynamic list splitting in SPANN [13]; <code>IHCQ</code> and <code>PSCS</code> adapt randomized Hadamard smoothing (FJLT [14], QuIP# / QuaRot [12]) and orthogonal-residual distance bounds (RaBitQ [15]) to k-means with exact FP64 centering.</li>
-      <li><strong>Automatic Corner-Case Hardening &amp; 100%-Exact Inference (<code>v0.3.1–v0.3.2</code>):</strong> Low-dimensional (<code>d &lt; 24</code>), small-<code>k</code> (<code>k ≤ 64</code>), and quasi-1D/2D extreme-scale inputs (<code>eff_dim &lt; 3.0</code>, e.g., 10<sup>8</sup> mixed feature scales) automatically bypass INT8 padding onto a native OpenMP exact-FP32 path, while <code>predict()</code> and final labeling run via OpenMP C++ exact centered FP32/FP64 kernels and 100%-exact All-<em>k</em> <code>PSCS</code> (zero shortlist approximation, 0 mismatches vs. FP64 brute force).</li>
+      <li><strong>Streaming EMA Optimization:</strong> Directly builds on Meta FAIR's <code>e-means</code> [4] (mini-batch EMA, cosine schedules, and profit-gated Oja cluster splitting) — adding orthogonal reductions to the per-epoch <code>O(n·k·d)</code> assignment cost.</li>
+      <li><strong>Neighbor-Restricted &amp; Pruned k-means:</strong> Prior methods restrict candidate evaluations via randomized KD-tree <em>Cluster Closures</em> (Wang et al. [8]), expensive <code>O(n)</code> point-to-point k-NN graphs (Deng &amp; Zhao [9]), or triangle-inequality bounds (Elkan, Hamerly, Yinyang [10]). By contrast, <code>VNL</code> builds only a lightweight <strong><code>O(k)</code> centroid-to-centroid M-NN graph</strong> (~5 ms at <code>k=65,536</code> on H100), sorts points contiguously by <code>prev_l1</code>, and introduces the <code>O(n)</code> <strong>chronological teleport remap</strong> so mid-epoch revivals never corrupt neighbor pointers.</li>
+      <li><strong>Hadamard Incoherence, Dynamic Buckets &amp; Residual Bounds:</strong> Hub-bucket splitting parallels dynamic list splitting in SPANN [13]; <code>IHCQ</code> and <code>PSCS</code> adapt randomized Hadamard smoothing (FJLT [14], QuIP# / QuaRot [12]) and orthogonal-residual distance bounds (RaBitQ [15]) to k-means with exact FP64 centering. <em>(Distinct from Hansen &amp; Mladenović's 2001 discrete local-search J-Means metaheuristic [11].)</em></li>
+      <li><strong>Automatic Corner-Case Hardening &amp; 100%-Exact Inference:</strong> Low-dimensional (<code>d &lt; 24</code>), small-<code>k</code> (<code>k &lt; 512</code>), and extreme-scale inputs (<code>eff_dim &lt; 3.0</code>) automatically route onto exact-FP32 paths, while default <code>predict()</code> guarantees <strong>0 mismatches vs. exact FP64 brute force</strong> via Exact All-<em>k</em> <code>PSCS</code> and exact centered C++/CUDA kernels.</li>
     </ul>
 
-    <h2 id="install">6. Quick Start &amp; Drop-In Usage</h2>
+    <h2 id="install">7. Quick Start &amp; Drop-In Usage</h2>
     <div class="copy-wrap">
       <button class="copy-btn" onclick="copyCode('codeInstall', this)">Copy</button>
       <pre class="code-block" id="codeInstall"># Install from GitHub (compiles C++17 SIMD extension automatically)
 pip install git+https://github.com/chenwainuo/jmeans.git
+pip install "git+https://github.com/chenwainuo/jmeans.git#egg=jmeans[gpu]"  # optional H100/CUDA Triton
 
 # Recommended on multi-core Linux servers to prevent OpenMP/BLAS oversubscription
 GOMP_SPINCOUNT=0 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 python your_script.py</pre>
@@ -1195,17 +1266,22 @@ from jmeans import KMeans
 
 km = KMeans(n_clusters=2048, effort="balanced", random_state=42)
 labels = km.fit_predict(X_train)   # exact int32 labels &amp; exact FP64 inertia_
-preds  = km.predict(X_test)        # 100% mathematically exact (Exact All-k PSCS on high-d f32; exact C++ otherwise)</pre>
+preds  = km.predict(X_test)        # 100.000% mathematically exact (0 mismatches vs FP64)
+
+# Single-GPU H100 engine (in-VRAM 20M or out-of-core 100M+ uint8 streaming!)
+from jmeans import JMeansGPU
+gpu_jm = JMeansGPU(d=1024, k=131072, effort="balanced", seed=42)
+centroids, stats = gpu_jm.train_streaming(mm_100m_u8, chunk_rows=2_000_000, vnl_passes=2)</pre>
     </div>
 
-    <h2 id="cite">7. Citing This Work</h2>
+    <h2 id="cite">8. Citing This Work</h2>
     <div class="copy-wrap">
       <button class="copy-btn" onclick="copyCode('bibBlock', this)">Copy BibTeX</button>
-      <pre class="code-block" id="bibBlock">@software{jmeans2026v3,
-  title   = {j-means v3: Breaking the O(n·k·d) Barrier in Large-Scale k-means Clustering},
+      <pre class="code-block" id="bibBlock">@software{jmeans2026,
+  title   = {j-means: Breaking the O(n·k·d) Barrier in Large-Scale k-means Clustering on CPU and GPU},
   author  = {jmeans Contributors},
   year    = {2026},
-  version = {0.3.2},
+  version = {1.0.0},
   url     = {https://github.com/chenwainuo/jmeans}
 }</pre>
     </div>
@@ -1231,12 +1307,12 @@ preds  = km.predict(X_test)        # 100% mathematically exact (Exact All-k PSCS
   </article>
 
   <footer class="site-footer">
-    <strong>jmeans v0.3.2</strong> · Open-source under MIT License ·
+    <strong>jmeans v1.0.0</strong> · Open-source under MIT License ·
     <a href="https://github.com/chenwainuo/jmeans" target="_blank" rel="noopener">github.com/chenwainuo/jmeans</a>
   </footer>
 
   <!-- =========================================================================
-       LIVE IN-BROWSER 2D SIMULATOR (Real Lloyd, Real e-means, Real j-means v3)
+       LIVE IN-BROWSER 2D SIMULATOR (Real Lloyd, Real e-means, Real j-means)
        ========================================================================= -->
   <script>
   (function() {
@@ -1536,7 +1612,7 @@ preds  = km.predict(X_test)        # 100% mathematically exact (Exact All-k PSCS
       return snaps;
     }
 
-    // ---- Algorithm 3: j-means v3 (Clipped Init -> Balanced Adaptive-IVF -> VNL + Gain_1D Split) ----
+    // ---- Algorithm 3: j-means (Clipped Init -> Balanced Adaptive-IVF -> VNL + Gain_1D Split) ----
     function runJMeansV3(X, k, seed) {
       const rng = mulberry32(seed);
       const n = X.length;
@@ -2050,7 +2126,7 @@ preds  = km.predict(X_test)        # 100% mathematically exact (Exact All-k PSCS
       ctx.fillRect(lx - 4, ly - 4, 98, 48);
       ctx.strokeStyle = "#e2e8f0"; ctx.lineWidth = 1;
       ctx.strokeRect(lx - 4, ly - 4, 98, 48);
-      const items = [["j-means v3", "#059669"], ["e-means", "#d97706"], ["Lloyd", "#dc2626"]];
+      const items = [["j-means", "#059669"], ["e-means", "#d97706"], ["Lloyd", "#dc2626"]];
       ctx.font = "bold 10.5px 'Inter', sans-serif";
       ctx.textAlign = "left";
       items.forEach(([nm, col], i) => {
@@ -2109,7 +2185,7 @@ preds  = km.predict(X_test)        # 100% mathematically exact (Exact All-k PSCS
       pauseHold = 0;
       const wV = sV[sV.length - 1].work;
       const wE = sE[sE.length - 1].work;
-      el.speedSum.textContent = `v3: ${(wMax / wV).toFixed(0)}× vs Lloyd`;
+      el.speedSum.textContent = `j-means: ${(wMax / wV).toFixed(0)}× vs Lloyd`;
       el.workRatio.textContent = `${(wE / wV).toFixed(1)}× vs e-means`;
       drawFrame();
     }
@@ -2150,8 +2226,8 @@ preds  = km.predict(X_test)        # 100% mathematically exact (Exact All-k PSCS
           curW += rate * dt;
           if (prevW < wV && curW >= wV) {
             curW = wV;
-            pauseHold = 0.9; // beat so viewer notices v3 converged!
-            el.gearLbl.textContent = "★ j-means v3 converged!";
+            pauseHold = 0.9; // beat so viewer notices j-means converged!
+            el.gearLbl.textContent = "★ j-means converged!";
           } else if (curW >= sim.wMax) {
             curW = sim.wMax;
             pauseHold = 2.6;

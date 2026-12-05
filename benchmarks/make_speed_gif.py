@@ -1,6 +1,6 @@
-"""Generate an animated wall-clock speed-race GIF comparing k-means, e-means, and j-means v3.
+"""Generate an animated wall-clock speed-race GIF comparing k-means, e-means, and j-means.
 
-Reads verified measurements directly from benchmarks/sklearn_results.json and
+Reads verified same-session measurements directly from benchmarks/sklearn_results.json and
 benchmarks/results.json so every frame reflects exact measured timings.
 Outputs: benchmarks/figures/speed_race.gif
 """
@@ -29,47 +29,47 @@ def _load_race_data():
     sk_data = json.loads(SKLEARN_JSON.read_text())
     res_data = json.loads(RESULTS_JSON.read_text())
 
-    # Panel A: GIST-100K (d=960, k=512) — sklearn.KMeans vs MiniBatch vs e-means-v2 vs j-means v3
+    # Panel A: GIST-100K (d=960, k=512) — sklearn.KMeans vs MiniBatch vs e-means vs j-means
     gist_m = sk_data["GIST-100K (d=960, k=512)"]["methods"]
     t_sk = float(gist_m["sklearn.KMeans (n_init=1, max_iter=25)"]["time"])
     t_mb = float(gist_m["sklearn.MiniBatchKMeans"]["time"])
-    t_em_g = float(gist_m["e-means-v2@5 (C++)"]["time"])
-    t_j3_g = float(gist_m["jmeans.KMeans [balanced]"]["time"])
-    te_sk = float(gist_m["sklearn.KMeans (n_init=1, max_iter=25)"]["test_mse"])
-    te_j3_g = float(gist_m["jmeans.KMeans [balanced]"]["test_mse"])
+    t_em_g = float(gist_m["e-means@5 (C++)"]["time"])
+    t_j_g = float(gist_m["jmeans.KMeans [balanced]"]["time"])
+    tr_sk = float(gist_m["sklearn.KMeans (n_init=1, max_iter=25)"]["train_mse"])
+    tr_j_g = float(gist_m["jmeans.KMeans [balanced]"]["train_mse"])
 
     panel_a = {
         "title": "GIST-100K (d=960, k=512) — Drop-In sklearn Race",
-        "subtitle": f"sklearn.KMeans capped at max_iter=25  •  j-means v3 test MSE: {te_j3_g:.4f} vs {te_sk:.4f}",
+        "subtitle": f"sklearn.KMeans capped at max_iter=25  •  Train MSE: j-means {tr_j_g:.4f} vs sklearn {tr_sk:.4f}",
         "ref_time": t_sk,
         "ref_label": "vs sklearn",
         "rows": [
-            {"label": "j-means v3\n(jmeans.KMeans)", "time": t_j3_g, "color": "#059669", "hi": True},
-            {"label": "e-means-v2@5\n(C++ FP32 Flat)", "time": t_em_g, "color": "#f59e0b", "hi": False},
+            {"label": "j-means\n(jmeans.KMeans)", "time": t_j_g, "color": "#059669", "hi": True},
+            {"label": "e-means@5\n(C++ FP32 Flat)", "time": t_em_g, "color": "#f59e0b", "hi": False},
             {"label": "MiniBatchKMeans\n(scikit-learn)", "time": t_mb, "color": "#3b82f6", "hi": False},
             {"label": "sklearn.KMeans\n(25 iters, 1 init)", "time": t_sk, "color": "#dc2626", "hi": False},
         ],
     }
 
-    # Panel B: SIFT-1M (990K x 128, k=16,384) — Million-Scale Engine Race (T=24, 3-seed medians)
+    # Panel B: SIFT-1M (990K x 128, k=16,384) — Same-Session Equal-Train-MSE Engine Race (T=24)
     sift_m = res_data["large_scale"]["SIFT-1M (k=16384)"]["methods"]
-    t_em_s = float(sift_m["e-means-v2@5 (C++)"]["median_time"])
-    t_ivf_s = float(sift_m["e-means-v2-ivf@5 (C++ FP32)"]["median_time"])
-    t_v2_s = float(sift_m["j-means v2 [balanced]"]["median_time"])
-    t_j3_s = float(sift_m["j-means v3 [balanced]"]["median_time"])
-    mac_em = float(sift_m["e-means-v2@5 (C++)"]["median_raw_macs"]) / 1e9
-    mac_j3 = float(sift_m["j-means v3 [balanced]"]["median_raw_macs"]) / 1e9
+    t_em2_s = float(sift_m["e-means@2 (C++ Flat)"]["median_time"])
+    t_em3_s = float(sift_m["e-means@3 (C++ Flat)"]["median_time"])
+    t_ivf2_s = float(sift_m["e-means-ivf@2 (C++ FP32)"]["median_time"])
+    t_j_bal = float(sift_m["j-means [balanced]"]["median_time"])
+    tr_j_bal = float(sift_m["j-means [balanced]"]["median_train_mse"])
+    tr_em2 = float(sift_m["e-means@2 (C++ Flat)"]["median_train_mse"])
 
     panel_b = {
-        "title": "SIFT-1M (990K × 128, k=16,384) — Million-Scale Race",
-        "subtitle": f"Same C++ engine (T=24, 3-seed median)  •  Raw MACs: {mac_j3:.0f}G vs {mac_em:,.0f}G ({mac_em/mac_j3:.0f}× fewer)",
-        "ref_time": t_em_s,
-        "ref_label": "vs e-means",
+        "title": "SIFT-1M (990K × 128, k=16,384) — Equal-Train-MSE Race",
+        "subtitle": f"Same-session T=24 (3-seed median)  •  Train MSE: j-means {tr_j_bal:,.0f} vs e-means@2 {tr_em2:,.0f}",
+        "ref_time": t_em2_s,
+        "ref_label": "vs e-means@2",
         "rows": [
-            {"label": "j-means v3\n(VNL + Adapt-IVF)", "time": t_j3_s, "color": "#059669", "hi": True},
-            {"label": "j-means v2\n(IHCQ + IVF)", "time": t_v2_s, "color": "#0d9488", "hi": False},
-            {"label": "e-means-v2-ivf@5\n(C++ FP32 IVF)", "time": t_ivf_s, "color": "#f59e0b", "hi": False},
-            {"label": "e-means-v2@5\n(C++ FP32 Flat)", "time": t_em_s, "color": "#475569", "hi": False},
+            {"label": "j-means [balanced]\n(VNL + Adapt-IVF)", "time": t_j_bal, "color": "#059669", "hi": True},
+            {"label": "e-means-ivf@2\n(C++ FP32 IVF)", "time": t_ivf2_s, "color": "#f59e0b", "hi": False},
+            {"label": "e-means@2\n(C++ Flat, iso-MSE)", "time": t_em2_s, "color": "#475569", "hi": False},
+            {"label": "e-means@3\n(C++ Flat, 3 ep)", "time": t_em3_s, "color": "#64748b", "hi": False},
         ],
     }
 
@@ -202,9 +202,14 @@ def _draw_panel(ax, panel, sim_t: float):
                     bbox=dict(boxstyle="round,pad=0.28", fc=fc, ec=ec, lw=1.1 if row["hi"] else 0.7),
                     zorder=5,
                 )
-            else:
+            elif abs(sp - 1.0) <= 0.05:
                 ax.text(
                     rx, y_center, "1.0× (base)",
+                    ha="left", va="center", fontsize=8.0, color="#64748b", zorder=5,
+                )
+            else:
+                ax.text(
+                    rx, y_center, f"{sp:.2f}× (3 ep)",
                     ha="left", va="center", fontsize=8.0, color="#64748b", zorder=5,
                 )
         else:
@@ -230,12 +235,12 @@ def render_gif():
     # Static header & footer artists
     fig.text(
         0.025, 0.945,
-        "Clustering Wall-Clock Speed Race: k-means vs. e-means vs. j-means v3",
+        "Clustering Wall-Clock Speed Race: k-means vs. e-means vs. j-means",
         fontsize=14.2, fontweight="bold", color="#0f172a", va="top",
     )
     fig.text(
         0.025, 0.872,
-        "24-Core AMD EPYC 9254 CPU  •  All runs start together at t = 0.0s  •  Dead clusters = 0 across all j-means v3 presets",
+        "24-Core AMD EPYC 9254 CPU  •  Same-session back-to-back runs  •  Dead clusters = 0 across all j-means presets",
         fontsize=8.8, color="#475569", va="top",
     )
     fig.text(

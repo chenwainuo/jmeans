@@ -637,7 +637,7 @@ def render_gif():
     timeline.append((0.0, "INIT", 650))
     for w in np.linspace(0.6, w_v3 + 2.0, 30):
         timeline.append((float(w), "1× detail", 125))
-    timeline.append((w_v3 + 2.0, "v3 DONE!", 950))
+    timeline.append((w_v3 + 2.0, "j-means DONE!", 950))
     for w in np.linspace(w_v3 + 6.0, w_em + 3.0, 18):
         timeline.append((float(w), "4× speed", 115))
     timeline.append((w_em + 3.0, "e-means DONE", 650))
@@ -651,17 +651,17 @@ def render_gif():
 
     fig.text(
         0.018, 0.955,
-        "How k-means, e-means & j-means v3 Sort Clusters Step-by-Step (2,400 pts, k=20)",
+        "How k-means, e-means & j-means Sort Clusters Step-by-Step (2,400 pts, k=20)",
         fontsize=13.5, fontweight="bold", color="#0f172a", va="top",
     )
     fig.text(
         0.018, 0.878,
-        "Synchronized by exact distance checks/pt  •  Watch centroids move, Voronoi cells form, and j-means v3 converge via sparse VNL graph",
+        "Synchronized by exact distance checks/pt  •  Watch centroids move, Voronoi cells form, and j-means converge via sparse VNL graph",
         fontsize=8.4, color="#475569", va="top",
     )
     fig.text(
         0.018, 0.022,
-        f"Exact 2D run: j-means v3 converges in {w_v3:.0f} checks/pt ({w_ll/w_v3:.0f}× fewer than Lloyd's {w_ll:.0f}, {w_em/w_v3:.1f}× fewer than e-means' {w_em:.0f}) | Final MSE: v3={snaps_v3[-1]['mse']:.3f}, e-means={snaps_emeans[-1]['mse']:.3f}, Lloyd={snaps_lloyd[-1]['mse']:.3f}.",
+        f"Exact 2D run: j-means converges in {w_v3:.0f} checks/pt ({w_ll/w_v3:.0f}× fewer than Lloyd's {w_ll:.0f}, {w_em/w_v3:.1f}× fewer than e-means' {w_em:.0f}) | Final MSE: j-means={snaps_v3[-1]['mse']:.3f}, e-means={snaps_emeans[-1]['mse']:.3f}, Lloyd={snaps_lloyd[-1]['mse']:.3f}.",
         fontsize=7.9, color="#334155", va="bottom",
     )
 
@@ -688,16 +688,16 @@ def render_gif():
         )
         _draw_algo_panel(
             axes[2], X, palette,
-            "3. j-means v3 (Adaptive-IVF + VNL Graph)", "#059669",
+            "3. j-means (Adaptive-IVF + VNL Graph)", "#059669",
             snaps_v3, w, xlim, ylim,
         )
 
         if tag == "ALL DONE":
-            hud_text.set_text(f"DONE | v3: {w_v3:.0f} vs Lloyd: {w_ll:.0f} checks/pt")
+            hud_text.set_text(f"DONE | j-means: {w_v3:.0f} vs Lloyd: {w_ll:.0f} checks/pt")
             hud_text.set_color("#065f46")
             hud_text.set_bbox(dict(boxstyle="round,pad=0.32", fc="#ecfdf5", ec="#059669", lw=1.4))
-        elif tag == "v3 DONE!":
-            hud_text.set_text(f"Work: {w:4.0f} checks/pt [★ v3 DONE!]")
+        elif tag == "j-means DONE!":
+            hud_text.set_text(f"Work: {w:4.0f} checks/pt [★ j-means DONE!]")
             hud_text.set_color("#065f46")
             hud_text.set_bbox(dict(boxstyle="round,pad=0.32", fc="#ecfdf5", ec="#059669", lw=1.3))
         else:

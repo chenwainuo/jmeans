@@ -90,11 +90,11 @@ def main():
         c_em, info_em = run_emeans_native(xtr, k, nepochs=5, seed=42, n_threads=24)
         ev_tr = evaluate_centroids(xtr, c_em)
         ev_te = evaluate_centroids(xte, c_em)
-        entry["methods"]["e-means-v2@5 (C++)"] = {
+        entry["methods"]["e-means@5 (C++)"] = {
             "time": float(info_em["time"]), "train_mse": ev_tr["mse"], "test_mse": ev_te["mse"],
             "dead_zero": ev_tr["dead_zero"],
         }
-        print(f"  e-means-v2@5 (C++)      | {info_em['time']:6.2f}s | pred=  n/a  | tr={ev_tr['mse']:10.2f} | te={ev_te['mse']:10.2f} | dead={ev_tr['dead_zero']}", flush=True)
+        print(f"  e-means@5 (C++)         | {info_em['time']:6.2f}s | pred=  n/a  | tr={ev_tr['mse']:10.2f} | te={ev_te['mse']:10.2f} | dead={ev_tr['dead_zero']}", flush=True)
 
         for eff in ("fast", "balanced", "quality"):
             jm = JMeansKMeans(n_clusters=k, effort=eff, random_state=42)

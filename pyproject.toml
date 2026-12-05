@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "jmeans"
-version = "0.3.2"
-description = "Drop-in scikit-learn KMeans powered by j-means v3 (Voronoi-Neighbor Local Refinement, Hub-Splitting Adaptive-IVF, and Spectral PSCS)"
+version = "1.0.0"
+description = "Fast drop-in scikit-learn KMeans powered by j-means (VNL Local Refinement, Balanced Adaptive-IVF, IHCQ SIMD, and 100%-Exact All-k PSCS)"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -21,7 +21,7 @@ keywords = [
     "vector-search",
 ]
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Developers",
     "Intended Audience :: Science/Research",
     "Operating System :: POSIX :: Linux",

@@ -1,4 +1,4 @@
-"""j-means v3: Voronoi-Neighbor Graph Local Refinement (VNL)
+"""j-means: Voronoi-Neighbor Graph Local Refinement (VNL)
 + Hub-Splitting Balanced Adaptive-Margin IVF
 + Compact Block-32/64 Spectral Subspace Warm-Start & PSCS Inference
 + Isometric Hadamard-Centered Quantization (IHCQ) + Profit-Gated Asymmetric Oja Revival.
@@ -291,16 +291,16 @@ def _clipped_kmeans_parallel_init(x, mu, qx, xn, sx, signs, k, seed=0):
 
 
 class JMeans:
-    """j-means v3: Voronoi-Neighbor Graph Local Refinement (VNL)
+    """j-means: Voronoi-Neighbor Graph Local Refinement (VNL)
     + Hub-Splitting Balanced Adaptive-Margin IVF
-    + Compact Spectral Subspace & PSCS Inference.
+    + Compact Spectral Subspace & 100%-Exact All-k PSCS Inference.
 
     Algorithmic pillars:
-      1. Voronoi-Neighbor Graph Local Refinement (VNL): breaks the O(n * k * d) refinement
-         barrier down to O(n * M * d) (O(1) in k!) by tracking 4 B/point cluster membership
-         from global discovery epochs, building the k x M centroid Voronoi neighbor graph,
-         and executing 100% contiguous L1/L2-resident per-cluster SGEMM passes with exact
-         FP64 updates, Stability-Damped SOR, and 1-shot Profit-Gated Asymmetric Split Revival.
+      1. Voronoi-Neighbor Graph Local Refinement (VNL): cuts refinement-pass complexity
+         from O(n * k * d) to O(n * M * d) by tracking 4 B/point cluster membership from
+         global discovery epochs, building the k x M centroid Voronoi neighbor graph, and
+         executing 100% contiguous L1/L2-resident per-cluster SGEMM passes with exact FP64
+         updates, Stability-Damped SOR, and Profit-Gated Asymmetric Split Revival.
       2. Hub-Splitting Balanced Adaptive-Margin IVF: recursively splits oversized hub coarse
          buckets (> 1.8 * k / K_c) and dynamically prunes far coarse probes per query via
          (d_p - d_0) > rho * d_0, cutting skewed IVF MACs by 2x-3x.
@@ -374,8 +374,8 @@ class JMeans:
             ),
             "quality": dict(
                 sub_ep=3, full_ep_after_sub=2, full_ep_direct=5, polish_ep=1,
-                vnl_glob_ep=3, vnl_passes=3, vnl_passes_after_sub=4, vnl_M=64,
-                probe_frac=0.14, min_probes=10, rerank_R=6, adaptive_rho=0.50,
+                vnl_glob_ep=4, vnl_passes=4, vnl_passes_after_sub=4, vnl_M=64,
+                probe_frac=0.10, min_probes=10, rerank_R=6, adaptive_rho=0.40,
             ),
         }
         if self.effort not in presets:
@@ -420,7 +420,7 @@ class JMeans:
         return True, K_c, L_ivf
 
     def train(self, x):
-        """Train j-means v3 on float32 array x of shape (n, d). Returns (centroids, labels)."""
+        """Train j-means on float32 array x of shape (n, d). Returns (centroids, labels)."""
         if self.n_threads is not None:
             _native.set_num_threads(int(self.n_threads))
 
@@ -476,9 +476,9 @@ class JMeans:
         use_ivf_full, K_c_full, L_ivf_full = self._ivf_for_space(k, d, preset, is_sub=False)
         cand_k_full = (K_c_full + int(math.ceil(k * L_ivf_full / max(1, K_c_full)))) if use_ivf_full else k
 
-        # Enable VNL when k is large enough that O(M) << O(k) (k >= 2 * M_vnl) and polish is enabled
+        # VNL neighbor-graph size (final use_vnl decision is made after subspace check so
+        # low-d small-k runs like k=256 avoid unnecessary counting-sort overhead).
         M_vnl = min(int(preset["vnl_M"]), k, 64)
-        use_vnl = self.use_vnl and self.use_polish and (k >= max(128, 2 * M_vnl)) and (n >= 2 * k)
 
         # ---- Stage 0: Global FP64 Mean + Finiteness Check + Effective-Dim Check ----
         t0 = time.perf_counter()
@@ -639,6 +639,11 @@ class JMeans:
         use_ivf_sub, K_c_sub, L_ivf_sub = (
             self._ivf_for_space(k, d_low, preset, is_sub=True) if use_subspace else (False, 0, 0)
         )
+
+        # Trigger VNL when k is large enough to amortize the counting-sort + centroid-KNN pass
+        # (k >= 512 in low-d; k >= max(128, 2*M) when compact spectral subspace is active).
+        min_vnl_k = max(128, 2 * M_vnl) if use_subspace else 512
+        use_vnl = self.use_vnl and self.use_polish and (k >= min_vnl_k) and (n >= 2 * k)
 
         if use_subspace:
             x_sub = _native.project_subspace(x, mu, P)
@@ -874,7 +879,7 @@ class JMeans:
                     fp32_macs += fm_knn
                     need_rebuild_nbrs = False
 
-                do_vnl_rev = (v_it < E_vnl - 2)
+                do_vnl_rev = (v_it < E_vnl - 1)
                 w_sor = self.sor_omega if (not is_final) else 0.0
                 stay_rate, sp_vnl, fm_vnl = _native.vnl_lloyd_pass(
                     x, mu, c_cur, nbrs, prev_l1,
@@ -887,7 +892,7 @@ class JMeans:
                 )
                 fp32_macs += fm_vnl
                 total_splits += sp_vnl
-                if sp_vnl > 0:
+                if sp_vnl > 0 or (v_it == 1 and E_vnl >= 4):
                     need_rebuild_nbrs = True
 
                 if is_final:
@@ -897,14 +902,27 @@ class JMeans:
                         non_em = np.flatnonzero(ne)
                         if len(non_em) > 0:
                             donors = non_em[np.argsort(-vnl_counts[non_em])]
-                            src = donors[np.arange(len(em)) % len(donors)]
-                            eps = rng_rep.standard_normal((len(em), d)).astype(np.float32)
-                            eps /= np.maximum(np.linalg.norm(eps, axis=1, keepdims=True), 1e-12)
-                            # Place symmetrically inside the largest donor along its Oja principal axis
-                            ax_src = axes[src] if axes is not None and axes.shape == (k, d) else eps
-                            scale = np.maximum(np.linalg.norm(c_cur[src], axis=1, keepdims=True) * 1e-3, 1e-4)
-                            c_cur[em] = c_cur[src] + ax_src * scale
-                            c_cur[src] = c_cur[src] - ax_src * scale
+                            for idx_e, cid_e in enumerate(em):
+                                src = int(donors[idx_e % len(donors)])
+                                pts_idx = np.flatnonzero(labels == src)
+                                if len(pts_idx) >= 2:
+                                    pts_c = x[pts_idx] - mu[None, :]
+                                    diff = pts_c - c_cur[src]
+                                    d2 = np.einsum("ij,ij->i", diff, diff)
+                                    far_pos = int(np.argmax(d2))
+                                    if float(d2[far_pos]) > 0.0:
+                                        c_cur[cid_e] = pts_c[far_pos]
+                                        labels[pts_idx[far_pos]] = cid_e
+                                        rem_mask = np.ones(len(pts_idx), dtype=bool)
+                                        rem_mask[far_pos] = False
+                                        c_cur[src] = np.mean(
+                                            pts_c[rem_mask], axis=0, dtype=np.float64
+                                        ).astype(np.float32)
+                                        continue
+                                eps = rng_rep.standard_normal(d).astype(np.float32)
+                                eps /= max(float(np.linalg.norm(eps)), 1e-12)
+                                scale = max(float(np.linalg.norm(c_cur[src])) * 1e-3, 1e-4)
+                                c_cur[cid_e] = c_cur[src] + eps * scale
 
         # ---- Stage 3B (Fallback for tiny k or use_vnl=False): Stationary Top-R Exact Polish ----
         elif E_polish > 0:
@@ -943,9 +961,11 @@ class JMeans:
 
         centroids_orig = np.ascontiguousarray(c_cur + mu[None, :], dtype=np.float32)
 
-        # Cache compact 100%-exact all-k PSCS index when spectral basis P was built
-        # (accelerates assign() / predict() 3x-25x with ZERO accuracy loss!).
-        if use_subspace and P is not None and k >= 64:
+        # Cache compact 100%-exact all-k PSCS index when spectral basis P provides strong
+        # compression & variance capture (d >= 4*d1 and cap_var >= 0.72), guaranteeing both
+        # 100.000% exactness and consistent wall-clock speedups (low-capture d=256 falls back
+        # to OpenMP exact centered SGEMM cleanly).
+        if use_subspace and P is not None and k >= 64 and (d >= 4 * d_low) and (cap_var >= 0.72):
             c_for_pscs = np.ascontiguousarray(centroids_orig - mu[None, :], dtype=np.float32)
             C_par_fin, c_perp_fin = _native.project_and_perp(c_for_pscs, None, P)
             self._pscs_state = {
