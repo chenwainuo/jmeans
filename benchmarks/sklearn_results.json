@@ -1,0 +1,147 @@
+{
+  "FMNIST-50K (d=784, k=256)": {
+    "n": 50000,
+    "d": 784,
+    "k": 256,
+    "methods": {
+      "sklearn.KMeans (n_init=1, max_iter=25)": {
+        "time": 21.343380514532328,
+        "train_mse": 1144343.604115562,
+        "test_mse": 1171223.9768234645,
+        "dead_zero": 0,
+        "n_iter": 25
+      },
+      "sklearn.MiniBatchKMeans": {
+        "time": 5.15216039866209,
+        "train_mse": 1159732.3404303754,
+        "test_mse": 1181937.2718201606,
+        "dead_zero": 0
+      },
+      "jmeans.KMeans [fast]": {
+        "time": 1.1746979840099812,
+        "train_mse": 1143134.0866235218,
+        "test_mse": 1168262.7890928756,
+        "dead_zero": 0
+      },
+      "jmeans.KMeans [balanced]": {
+        "time": 1.0934715941548347,
+        "train_mse": 1139949.6296658567,
+        "test_mse": 1164647.0021352354,
+        "dead_zero": 0
+      },
+      "jmeans.KMeans [quality]": {
+        "time": 1.210749078541994,
+        "train_mse": 1138866.5109557237,
+        "test_mse": 1165431.8919907212,
+        "dead_zero": 0
+      }
+    }
+  },
+  "SIFT-100K (d=128, k=1024)": {
+    "n": 100000,
+    "d": 128,
+    "k": 1024,
+    "methods": {
+      "sklearn.KMeans (n_init=1, max_iter=25)": {
+        "time": 23.443490464240313,
+        "train_mse": 49715.03909345688,
+        "test_mse": 51778.249371231854,
+        "dead_zero": 0,
+        "n_iter": 25
+      },
+      "sklearn.MiniBatchKMeans": {
+        "time": 6.915244292467833,
+        "train_mse": 50660.44318012573,
+        "test_mse": 52229.344814987744,
+        "dead_zero": 0
+      },
+      "jmeans.KMeans [fast]": {
+        "time": 0.47773218154907227,
+        "train_mse": 49741.901495045255,
+        "test_mse": 51666.446987520634,
+        "dead_zero": 0
+      },
+      "jmeans.KMeans [balanced]": {
+        "time": 0.4748878590762615,
+        "train_mse": 49469.04338338857,
+        "test_mse": 51523.24380011539,
+        "dead_zero": 0
+      },
+      "jmeans.KMeans [quality]": {
+        "time": 0.6040206775069237,
+        "train_mse": 49386.27259817719,
+        "test_mse": 51464.691190476195,
+        "dead_zero": 0
+      }
+    }
+  },
+  "GIST-100K (d=960, k=512)": {
+    "n": 100000,
+    "d": 960,
+    "k": 512,
+    "methods": {
+      "sklearn.KMeans (n_init=1, max_iter=25)": {
+        "time": 83.31222610920668,
+        "train_mse": 1.1373271122834636,
+        "test_mse": 1.145281710207379,
+        "dead_zero": 0,
+        "n_iter": 25
+      },
+      "sklearn.MiniBatchKMeans": {
+        "time": 11.880493350327015,
+        "train_mse": 1.1725272697825884,
+        "test_mse": 1.2059754685525683,
+        "dead_zero": 0
+      },
+      "jmeans.KMeans [fast]": {
+        "time": 1.8550157733261585,
+        "train_mse": 1.1370906294494407,
+        "test_mse": 1.1517932192702198,
+        "dead_zero": 0
+      },
+      "jmeans.KMeans [balanced]": {
+        "time": 1.8572480343282223,
+        "train_mse": 1.1342704695094086,
+        "test_mse": 1.1540072030242468,
+        "dead_zero": 0
+      },
+      "jmeans.KMeans [quality]": {
+        "time": 2.186303596943617,
+        "train_mse": 1.1337300185833454,
+        "test_mse": 1.1502666789183489,
+        "dead_zero": 0
+      }
+    }
+  },
+  "SIFT-1M (d=128, k=4096)": {
+    "n": 1000000,
+    "d": 128,
+    "k": 4096,
+    "methods": {
+      "sklearn.MiniBatchKMeans": {
+        "time": 41.35432533919811,
+        "train_mse": 45190.46715774175,
+        "test_mse": 46079.721694652275,
+        "dead_zero": 0
+      },
+      "jmeans.KMeans [fast]": {
+        "time": 5.393531292676926,
+        "train_mse": 44377.36610137223,
+        "test_mse": 45495.564232303914,
+        "dead_zero": 0
+      },
+      "jmeans.KMeans [balanced]": {
+        "time": 6.046831589192152,
+        "train_mse": 44206.0626447203,
+        "test_mse": 45410.405194482395,
+        "dead_zero": 0
+      },
+      "jmeans.KMeans [quality]": {
+        "time": 6.901685401797295,
+        "train_mse": 44159.47644322829,
+        "test_mse": 45417.017356029144,
+        "dead_zero": 0
+      }
+    }
+  }
+}

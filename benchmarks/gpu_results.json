@@ -1,0 +1,1867 @@
+{
+  "hardware": {
+    "gpu": "Tesla T4",
+    "cc": [
+      7,
+      5
+    ],
+    "vram_gb": 15.64,
+    "torch": "2.14.1+cu130",
+    "cuda": "13.0"
+  },
+  "seeds": [
+    42,
+    43,
+    44
+  ],
+  "benchmarks": {
+    "GIST-500K": {
+      "n": 500000,
+      "d": 960,
+      "k": 4096,
+      "n_test": 1000,
+      "methods": {
+        "MetaEmeans@2 (FP16)": {
+          "time": 1.3668404899999587,
+          "train_mse": 1.0268464117842317,
+          "test_mse": 1.0463107816519046,
+          "dead_zero": 0,
+          "dead_max": 5,
+          "imbalance": 1.512046034944,
+          "runs": [
+            {
+              "seed": 42,
+              "time": 1.37833809499989,
+              "train_mse": 1.0270234753492724,
+              "test_mse": 1.0463107816519046,
+              "dead_zero": 0,
+              "imbalance": 1.51716020224
+            },
+            {
+              "seed": 43,
+              "time": 1.3653925979997439,
+              "train_mse": 1.0268464117842317,
+              "test_mse": 1.0494523881465057,
+              "dead_zero": 0,
+              "imbalance": 1.512046034944
+            },
+            {
+              "seed": 44,
+              "time": 1.3668404899999587,
+              "train_mse": 1.026828289890203,
+              "test_mse": 1.0427608640068515,
+              "dead_zero": 5,
+              "imbalance": 1.503158337536
+            }
+          ]
+        },
+        "MetaEmeans@5 (FP16)": {
+          "time": 3.1486075680004433,
+          "train_mse": 1.0204357273039444,
+          "test_mse": 1.0411601394732728,
+          "dead_zero": 0,
+          "dead_max": 0,
+          "imbalance": 1.543086309376,
+          "runs": [
+            {
+              "seed": 42,
+              "time": 3.127763610000329,
+              "train_mse": 1.0205194001232953,
+              "test_mse": 1.0428463937272,
+              "dead_zero": 0,
+              "imbalance": 1.543086309376
+            },
+            {
+              "seed": 43,
+              "time": 3.1486075680004433,
+              "train_mse": 1.0204357273039444,
+              "test_mse": 1.0411601394732728,
+              "dead_zero": 0,
+              "imbalance": 1.54649034752
+            },
+            {
+              "seed": 44,
+              "time": 3.162975182000082,
+              "train_mse": 1.0203120729653428,
+              "test_mse": 1.0411428471718545,
+              "dead_zero": 0,
+              "imbalance": 1.533804150784
+            }
+          ]
+        },
+        "MetaEmeans@5 (FP32-in)": {
+          "time": 11.28148218699971,
+          "train_mse": 1.020486354976879,
+          "test_mse": 1.0429101714919806,
+          "dead_zero": 0,
+          "dead_max": 0,
+          "imbalance": 1.532776677376,
+          "runs": [
+            {
+              "seed": 42,
+              "time": 11.363038101999337,
+              "train_mse": 1.0204969858468893,
+              "test_mse": 1.0440341752555828,
+              "dead_zero": 0,
+              "imbalance": 1.546865246208
+            },
+            {
+              "seed": 43,
+              "time": 11.28148218699971,
+              "train_mse": 1.020486354976879,
+              "test_mse": 1.0429062830286866,
+              "dead_zero": 0,
+              "imbalance": 1.532776677376
+            },
+            {
+              "seed": 44,
+              "time": 10.770520654999928,
+              "train_mse": 1.0203442111298278,
+              "test_mse": 1.0429101714919806,
+              "dead_zero": 0,
+              "imbalance": 1.530776813568
+            }
+          ]
+        },
+        "j-means v2 GPU [fast]": {
+          "time": 1.293747667000389,
+          "train_mse": 1.0279985443755242,
+          "test_mse": 1.0465939201612662,
+          "dead_zero": 0,
+          "dead_max": 0,
+          "imbalance": 1.347984883712,
+          "runs": [
+            {
+              "seed": 42,
+              "time": 1.5710186380001687,
+              "train_mse": 1.0280066895281994,
+              "test_mse": 1.0465939201612662,
+              "dead_zero": 0,
+              "imbalance": 1.346599845888,
+              "stats": {
+                "time": 1.5710186380001687,
+                "n_splits": 2766,
+                "spectral_d_low": 128,
+                "spectral_var": 0.8673104643821716,
+                "used_ivf": false,
+                "used_int8": true,
+                "t_breakdown": {
+                  "mu": 0.044,
+                  "svd": 0.228,
+                  "low": 0.422,
+                  "enc": 0.186,
+                  "full": 0.381,
+                  "pol": 0.308
+                }
+              }
+            },
+            {
+              "seed": 43,
+              "time": 1.293747667000389,
+              "train_mse": 1.0278991827210429,
+              "test_mse": 1.046872699880482,
+              "dead_zero": 0,
+              "imbalance": 1.362771050496,
+              "stats": {
+                "time": 1.293747667000389,
+                "n_splits": 2723,
+                "spectral_d_low": 128,
+                "spectral_var": 0.8672488331794739,
+                "used_ivf": false,
+                "used_int8": true,
+                "t_breakdown": {
+                  "mu": 0.044,
+                  "svd": 0.042,
+                  "low": 0.352,
+                  "enc": 0.186,
+                  "full": 0.365,
+                  "pol": 0.305
+                }
+              }
+            },
+            {
+              "seed": 44,
+              "time": 1.293137881999428,
+              "train_mse": 1.0279985443755242,
+              "test_mse": 1.0435926967973297,
+              "dead_zero": 0,
+              "imbalance": 1.347984883712,
+              "stats": {
+                "time": 1.293137881999428,
+                "n_splits": 2726,
+                "spectral_d_low": 128,
+                "spectral_var": 0.8667610287666321,
+                "used_ivf": false,
+                "used_int8": true,
+                "t_breakdown": {
+                  "mu": 0.044,
+                  "svd": 0.042,
+                  "low": 0.351,
+                  "enc": 0.186,
+                  "full": 0.364,
+                  "pol": 0.306
+                }
+              }
+            }
+          ]
+        },
+        "j-means v2 GPU [balanced]": {
+          "time": 1.5694002390000605,
+          "train_mse": 1.0243780155480593,
+          "test_mse": 1.0410191001135978,
+          "dead_zero": 0,
+          "dead_max": 0,
+          "imbalance": 1.399998676992,
+          "runs": [
+            {
+              "seed": 42,
+              "time": 1.6406181860002107,
+              "train_mse": 1.0243780155480593,
+              "test_mse": 1.040781693802495,
+              "dead_zero": 0,
+              "imbalance": 1.40226412544,
+              "stats": {
+                "time": 1.6406181860002107,
+                "n_splits": 2722,
+                "spectral_d_low": 128,
+                "spectral_var": 0.8673104643821716,
+                "used_ivf": false,
+                "used_int8": true,
+                "t_breakdown": {
+                  "mu": 0.044,
+                  "svd": 0.05,
+                  "low": 0.378,
+                  "enc": 0.186,
+                  "full": 0.677,
+                  "pol": 0.304
+                }
+              }
+            },
+            {
+              "seed": 43,
+              "time": 1.564608218000103,
+              "train_mse": 1.0243585120509497,
+              "test_mse": 1.0474217578107292,
+              "dead_zero": 0,
+              "imbalance": 1.399998676992,
+              "stats": {
+                "time": 1.564608218000103,
+                "n_splits": 2709,
+                "spectral_d_low": 128,
+                "spectral_var": 0.8672488331794739,
+                "used_ivf": false,
+                "used_int8": true,
+                "t_breakdown": {
+                  "mu": 0.044,
+                  "svd": 0.042,
+                  "low": 0.329,
+                  "enc": 0.186,
+                  "full": 0.659,
+                  "pol": 0.305
+                }
+              }
+            },
+            {
+              "seed": 44,
+              "time": 1.5694002390000605,
+              "train_mse": 1.0244744373029082,
+              "test_mse": 1.0410191001135978,
+              "dead_zero": 0,
+              "imbalance": 1.398134341632,
+              "stats": {
+                "time": 1.5694002390000605,
+                "n_splits": 2689,
+                "spectral_d_low": 128,
+                "spectral_var": 0.8667610287666321,
+                "used_ivf": false,
+                "used_int8": true,
+                "t_breakdown": {
+                  "mu": 0.044,
+                  "svd": 0.042,
+                  "low": 0.334,
+                  "enc": 0.186,
+                  "full": 0.657,
+                  "pol": 0.306
+                }
+              }
+            }
+          ]
+        },
+        "j-means v2 GPU [quality]": {
+          "time": 1.9092220390002694,
+          "train_mse": 1.0224545805194185,
+          "test_mse": 1.0451252524045456,
+          "dead_zero": 0,
+          "dead_max": 0,
+          "imbalance": 1.418805936128,
+          "runs": [
+            {
+              "seed": 42,
+              "time": 1.9787736530006441,
+              "train_mse": 1.0223286546500348,
+              "test_mse": 1.0451252524045456,
+              "dead_zero": 0,
+              "imbalance": 1.426427346944,
+              "stats": {
+                "time": 1.9787736530006441,
+                "n_splits": 3097,
+                "spectral_d_low": 128,
+                "spectral_var": 0.8673104643821716,
+                "used_ivf": false,
+                "used_int8": true,
+                "t_breakdown": {
+                  "mu": 0.044,
+                  "svd": 0.042,
+                  "low": 0.381,
+                  "enc": 0.187,
+                  "full": 1.018,
+                  "pol": 0.307
+                }
+              }
+            },
+            {
+              "seed": 43,
+              "time": 1.9092220390002694,
+              "train_mse": 1.0224545805194185,
+              "test_mse": 1.047050746490498,
+              "dead_zero": 0,
+              "imbalance": 1.418805936128,
+              "stats": {
+                "time": 1.9092220390002694,
+                "n_splits": 3052,
+                "spectral_d_low": 128,
+                "spectral_var": 0.8672488331794739,
+                "used_ivf": false,
+                "used_int8": true,
+                "t_breakdown": {
+                  "mu": 0.044,
+                  "svd": 0.042,
+                  "low": 0.341,
+                  "enc": 0.186,
+                  "full": 0.987,
+                  "pol": 0.309
+                }
+              }
+            },
+            {
+              "seed": 44,
+              "time": 1.9052412849996472,
+              "train_mse": 1.0228169505455516,
+              "test_mse": 1.0427849264899134,
+              "dead_zero": 0,
+              "imbalance": 1.40942639104,
+              "stats": {
+                "time": 1.9052412849996472,
+                "n_splits": 3094,
+                "spectral_d_low": 128,
+                "spectral_var": 0.8667610287666321,
+                "used_ivf": false,
+                "used_int8": true,
+                "t_breakdown": {
+                  "mu": 0.044,
+                  "svd": 0.042,
+                  "low": 0.332,
+                  "enc": 0.186,
+                  "full": 0.99,
+                  "pol": 0.311
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "LLM-Outlier-200K": {
+      "n": 200000,
+      "d": 1536,
+      "k": 2048,
+      "n_test": 10000,
+      "methods": {
+        "MetaEmeans@2 (FP16)": {
+          "time": 0.6507194129999334,
+          "train_mse": 1192.5773247048583,
+          "test_mse": 1255.7570748754517,
+          "dead_zero": 0,
+          "dead_max": 0,
+          "imbalance": 1.1017711616,
+          "runs": [
+            {
+              "seed": 42,
+              "time": 0.659594085000208,
+              "train_mse": 1192.5773247048583,
+              "test_mse": 1255.1623826563582,
+              "dead_zero": 0,
+              "imbalance": 1.1046317056
+            },
+            {
+              "seed": 43,
+              "time": 0.6423711039997215,
+              "train_mse": 1191.9332556127608,
+              "test_mse": 1257.130894004441,
+              "dead_zero": 0,
+              "imbalance": 1.1017711616
+            },
+            {
+              "seed": 44,
+              "time": 0.6507194129999334,
+              "train_mse": 1192.7491429871216,
+              "test_mse": 1255.7570748754517,
+              "dead_zero": 0,
+              "imbalance": 1.1016492032
+            }
+          ]
+        },
+        "MetaEmeans@5 (FP16)": {
+          "time": 1.4021681209997041,
+          "train_mse": 1180.2105015803318,
+          "test_mse": 1254.5251169213832,
+          "dead_zero": 0,
+          "dead_max": 0,
+          "imbalance": 1.0998209536,
+          "runs": [
+            {
+              "seed": 42,
+              "time": 1.4104614089992538,
+              "train_mse": 1179.919543742185,
+              "test_mse": 1254.6843517986838,
+              "dead_zero": 0,
+              "imbalance": 1.1001089024
+            },
+            {
+              "seed": 43,
+              "time": 1.3986452989993268,
+              "train_mse": 1180.3345788075428,
+              "test_mse": 1254.5251169213832,
+              "dead_zero": 0,
+              "imbalance": 1.0998209536
+            },
+            {
+              "seed": 44,
+              "time": 1.4021681209997041,
+              "train_mse": 1180.2105015803318,
+              "test_mse": 1253.0918646034788,
+              "dead_zero": 0,
+              "imbalance": 1.097609216
+            }
+          ]
+        },
+        "MetaEmeans@5 (FP32-in)": {
+          "time": 3.8305524200004584,
+          "train_mse": 1180.119745799836,
+          "test_mse": 1252.4465988192007,
+          "dead_zero": 0,
+          "dead_max": 0,
+          "imbalance": 1.098296832,
+          "runs": [
+            {
+              "seed": 42,
+              "time": 3.733764582999356,
+              "train_mse": 1180.119745799836,
+              "test_mse": 1253.0088037503642,
+              "dead_zero": 0,
+              "imbalance": 1.099597312
+            },
+            {
+              "seed": 43,
+              "time": 3.8305524200004584,
+              "train_mse": 1180.0712846625215,
+              "test_mse": 1252.0199618149745,
+              "dead_zero": 0,
+              "imbalance": 1.098296832
+            },
+            {
+              "seed": 44,
+              "time": 3.895544747999338,
+              "train_mse": 1180.4495277248811,
+              "test_mse": 1252.4465988192007,
+              "dead_zero": 0,
+              "imbalance": 1.0979915776
+            }
+          ]
+        },
+        "j-means v2 GPU [fast]": {
+          "time": 0.6734691199999361,
+          "train_mse": 1194.2152196967925,
+          "test_mse": 1255.3193256051902,
+          "dead_zero": 0,
+          "dead_max": 0,
+          "imbalance": 1.089819136,
+          "runs": [
+            {
+              "seed": 42,
+              "time": 0.6363700709998739,
+              "train_mse": 1194.2152196967925,
+              "test_mse": 1255.3193256051902,
+              "dead_zero": 0,
+              "imbalance": 1.0924695552,
+              "stats": {
+                "time": 0.6363700709998739,
+                "n_splits": 178,
+                "spectral_d_low": 128,
+                "spectral_var": 0.9302475452423096,
+                "used_ivf": false,
+                "used_int8": true,
+                "t_breakdown": {
+                  "mu": 0.026,
+                  "svd": 0.041,
+                  "low": 0.175,
+                  "enc": 0.118,
+                  "full": 0.169,
+                  "pol": 0.106
+                }
+              }
+            },
+            {
+              "seed": 43,
+              "time": 0.6744422649999251,
+              "train_mse": 1193.567615607008,
+              "test_mse": 1255.80472167672,
+              "dead_zero": 0,
+              "imbalance": 1.0885116928,
+              "stats": {
+                "time": 0.6744422649999251,
+                "n_splits": 158,
+                "spectral_d_low": 128,
+                "spectral_var": 0.9304701089859009,
+                "used_ivf": false,
+                "used_int8": true,
+                "t_breakdown": {
+                  "mu": 0.026,
+                  "svd": 0.041,
+                  "low": 0.21,
+                  "enc": 0.119,
+                  "full": 0.173,
+                  "pol": 0.104
+                }
+              }
+            },
+            {
+              "seed": 44,
+              "time": 0.6734691199999361,
+              "train_mse": 1194.2513096918753,
+              "test_mse": 1253.2075073583992,
+              "dead_zero": 0,
+              "imbalance": 1.089819136,
+              "stats": {
+                "time": 0.6734691199999361,
+                "n_splits": 168,
+                "spectral_d_low": 128,
+                "spectral_var": 0.9304163455963135,
+                "used_ivf": false,
+                "used_int8": true,
+                "t_breakdown": {
+                  "mu": 0.026,
+                  "svd": 0.043,
+                  "low": 0.205,
+                  "enc": 0.119,
+                  "full": 0.174,
+                  "pol": 0.104
+                }
+              }
+            }
+          ]
+        },
+        "j-means v2 GPU [balanced]": {
+          "time": 0.7984416780000174,
+          "train_mse": 1187.2786935063518,
+          "test_mse": 1254.9636134310324,
+          "dead_zero": 0,
+          "dead_max": 0,
+          "imbalance": 1.092955136,
+          "runs": [
+            {
+              "seed": 42,
+              "time": 0.7997930949995862,
+              "train_mse": 1187.4483334595918,
+              "test_mse": 1256.0599043212592,
+              "dead_zero": 0,
+              "imbalance": 1.0931284992,
+              "stats": {
+                "time": 0.7997930949995862,
+                "n_splits": 176,
+                "spectral_d_low": 128,
+                "spectral_var": 0.9302475452423096,
+                "used_ivf": false,
+                "used_int8": true,
+                "t_breakdown": {
+                  "mu": 0.026,
+                  "svd": 0.04,
+                  "low": 0.174,
+                  "enc": 0.118,
+                  "full": 0.336,
+                  "pol": 0.104
+                }
+              }
+            },
+            {
+              "seed": 43,
+              "time": 0.7984416780000174,
+              "train_mse": 1186.9120047057768,
+              "test_mse": 1251.871876828513,
+              "dead_zero": 0,
+              "imbalance": 1.092955136,
+              "stats": {
+                "time": 0.7984416780000174,
+                "n_splits": 154,
+                "spectral_d_low": 128,
+                "spectral_var": 0.9304701089859009,
+                "used_ivf": false,
+                "used_int8": true,
+                "t_breakdown": {
+                  "mu": 0.026,
+                  "svd": 0.041,
+                  "low": 0.174,
+                  "enc": 0.118,
+                  "full": 0.334,
+                  "pol": 0.104
+                }
+              }
+            },
+            {
+              "seed": 44,
+              "time": 0.7914329349996478,
+              "train_mse": 1187.2786935063518,
+              "test_mse": 1254.9636134310324,
+              "dead_zero": 0,
+              "imbalance": 1.0898847744,
+              "stats": {
+                "time": 0.7914329349996478,
+                "n_splits": 180,
+                "spectral_d_low": 128,
+                "spectral_var": 0.9304163455963135,
+                "used_ivf": false,
+                "used_int8": true,
+                "t_breakdown": {
+                  "mu": 0.026,
+                  "svd": 0.041,
+                  "low": 0.172,
+                  "enc": 0.118,
+                  "full": 0.329,
+                  "pol": 0.103
+                }
+              }
+            }
+          ]
+        },
+        "j-means v2 GPU [quality]": {
+          "time": 0.8727007879997473,
+          "train_mse": 1185.1357395838227,
+          "test_mse": 1254.609487610852,
+          "dead_zero": 0,
+          "dead_max": 0,
+          "imbalance": 1.0916631552,
+          "runs": [
+            {
+              "seed": 42,
+              "time": 0.8727007879997473,
+              "train_mse": 1185.1357395838227,
+              "test_mse": 1255.604664263145,
+              "dead_zero": 0,
+              "imbalance": 1.0915293184,
+              "stats": {
+                "time": 0.8727007879997473,
+                "n_splits": 128,
+                "spectral_d_low": 128,
+                "spectral_var": 0.9302475452423096,
+                "used_ivf": false,
+                "used_int8": true,
+                "t_breakdown": {
+                  "mu": 0.026,
+                  "svd": 0.041,
+                  "low": 0.168,
+                  "enc": 0.118,
+                  "full": 0.414,
+                  "pol": 0.104
+                }
+              }
+            },
+            {
+              "seed": 43,
+              "time": 0.8637330199999269,
+              "train_mse": 1185.4139892286084,
+              "test_mse": 1253.6580477334755,
+              "dead_zero": 0,
+              "imbalance": 1.0965384192,
+              "stats": {
+                "time": 0.8637330199999269,
+                "n_splits": 113,
+                "spectral_d_low": 128,
+                "spectral_var": 0.9304701089859009,
+                "used_ivf": false,
+                "used_int8": true,
+                "t_breakdown": {
+                  "mu": 0.026,
+                  "svd": 0.04,
+                  "low": 0.162,
+                  "enc": 0.119,
+                  "full": 0.413,
+                  "pol": 0.103
+                }
+              }
+            },
+            {
+              "seed": 44,
+              "time": 0.9179483660000187,
+              "train_mse": 1185.0911056264279,
+              "test_mse": 1254.609487610852,
+              "dead_zero": 0,
+              "imbalance": 1.0916631552,
+              "stats": {
+                "time": 0.9179483660000187,
+                "n_splits": 128,
+                "spectral_d_low": 128,
+                "spectral_var": 0.9304163455963135,
+                "used_ivf": false,
+                "used_int8": true,
+                "t_breakdown": {
+                  "mu": 0.027,
+                  "svd": 0.044,
+                  "low": 0.194,
+                  "enc": 0.119,
+                  "full": 0.431,
+                  "pol": 0.102
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "Shifted-Cone-100K": {
+      "n": 100000,
+      "d": 256,
+      "k": 1024,
+      "n_test": 10000,
+      "methods": {
+        "MetaEmeans@2 (FP16)": {
+          "time": 0.08875465700020868,
+          "train_mse": 0.810663458812153,
+          "test_mse": 0.8182305658538825,
+          "dead_zero": 12,
+          "dead_max": 13,
+          "imbalance": 1.5126059008,
+          "runs": [
+            {
+              "seed": 42,
+              "time": 0.09154144100011763,
+              "train_mse": 0.810663458812153,
+              "test_mse": 0.8182305658538825,
+              "dead_zero": 12,
+              "imbalance": 1.5126059008
+            },
+            {
+              "seed": 43,
+              "time": 0.0870544859999427,
+              "train_mse": 0.8106772243801039,
+              "test_mse": 0.8182646916883066,
+              "dead_zero": 13,
+              "imbalance": 1.5219329024
+            },
+            {
+              "seed": 44,
+              "time": 0.08875465700020868,
+              "train_mse": 0.8106343884142582,
+              "test_mse": 0.8181179876405745,
+              "dead_zero": 11,
+              "imbalance": 1.4976178176
+            }
+          ]
+        },
+        "MetaEmeans@5 (FP16)": {
+          "time": 0.16654507400016882,
+          "train_mse": 0.8112406384781282,
+          "test_mse": 0.8190625260650181,
+          "dead_zero": 5,
+          "dead_max": 6,
+          "imbalance": 1.5267321856,
+          "runs": [
+            {
+              "seed": 42,
+              "time": 0.16973946500002057,
+              "train_mse": 0.8112406384781282,
+              "test_mse": 0.8190625260650181,
+              "dead_zero": 3,
+              "imbalance": 1.5546226688
+            },
+            {
+              "seed": 43,
+              "time": 0.1618387710004754,
+              "train_mse": 0.8112284792943578,
+              "test_mse": 0.8190379255832173,
+              "dead_zero": 6,
+              "imbalance": 1.5267321856
+            },
+            {
+              "seed": 44,
+              "time": 0.16654507400016882,
+              "train_mse": 0.8112678120771329,
+              "test_mse": 0.8192192041565665,
+              "dead_zero": 5,
+              "imbalance": 1.5064868864
+            }
+          ]
+        },
+        "MetaEmeans@5 (FP32-in)": {
+          "time": 0.24711008699978265,
+          "train_mse": 16.582812255747317,
+          "test_mse": 16.574116301503125,
+          "dead_zero": 1014,
+          "dead_max": 1015,
+          "imbalance": 994.5779959808,
+          "runs": [
+            {
+              "seed": 42,
+              "time": 0.24817761299982521,
+              "train_mse": 16.58270701300054,
+              "test_mse": 16.573984696167148,
+              "dead_zero": 1014,
+              "imbalance": 991.4773710848
+            },
+            {
+              "seed": 43,
+              "time": 0.24317800700009684,
+              "train_mse": 16.582812255747317,
+              "test_mse": 16.574116301503125,
+              "dead_zero": 1013,
+              "imbalance": 994.5779959808
+            },
+            {
+              "seed": 44,
+              "time": 0.24711008699978265,
+              "train_mse": 16.585428427108155,
+              "test_mse": 16.576137671791855,
+              "dead_zero": 1015,
+              "imbalance": 1009.1147409408
+            }
+          ]
+        },
+        "j-means v2 GPU [fast]": {
+          "time": 0.12759644299967476,
+          "train_mse": 0.6273939398640395,
+          "test_mse": 0.641155332372617,
+          "dead_zero": 0,
+          "dead_max": 0,
+          "imbalance": 1.3273274368,
+          "runs": [
+            {
+              "seed": 42,
+              "time": 0.12759644299967476,
+              "train_mse": 0.6273277511296328,
+              "test_mse": 0.6410875233816914,
+              "dead_zero": 0,
+              "imbalance": 1.3162467328,
+              "stats": {
+                "time": 0.12759644299967476,
+                "n_splits": 787,
+                "spectral_d_low": 256,
+                "spectral_var": 1.0,
+                "used_ivf": false,
+                "used_int8": true,
+                "t_breakdown": {
+                  "mu": 0.003,
+                  "svd": 0.0,
+                  "low": 0.0,
+                  "enc": 0.021,
+                  "full": 0.093,
+                  "pol": 0.011
+                }
+              }
+            },
+            {
+              "seed": 43,
+              "time": 0.12822110199977033,
+              "train_mse": 0.6273939398640395,
+              "test_mse": 0.641155332372617,
+              "dead_zero": 0,
+              "imbalance": 1.3273274368,
+              "stats": {
+                "time": 0.12822110199977033,
+                "n_splits": 775,
+                "spectral_d_low": 256,
+                "spectral_var": 1.0,
+                "used_ivf": false,
+                "used_int8": true,
+                "t_breakdown": {
+                  "mu": 0.003,
+                  "svd": 0.0,
+                  "low": 0.0,
+                  "enc": 0.021,
+                  "full": 0.093,
+                  "pol": 0.011
+                }
+              }
+            },
+            {
+              "seed": 44,
+              "time": 0.12086062199978187,
+              "train_mse": 0.6274184161767736,
+              "test_mse": 0.6412291640810669,
+              "dead_zero": 0,
+              "imbalance": 1.3505216512,
+              "stats": {
+                "time": 0.12086062199978187,
+                "n_splits": 807,
+                "spectral_d_low": 256,
+                "spectral_var": 1.0,
+                "used_ivf": false,
+                "used_int8": true,
+                "t_breakdown": {
+                  "mu": 0.003,
+                  "svd": 0.0,
+                  "low": 0.0,
+                  "enc": 0.02,
+                  "full": 0.087,
+                  "pol": 0.011
+                }
+              }
+            }
+          ]
+        },
+        "j-means v2 GPU [balanced]": {
+          "time": 0.17545047999919916,
+          "train_mse": 0.6271853535344545,
+          "test_mse": 0.6412840196139179,
+          "dead_zero": 0,
+          "dead_max": 0,
+          "imbalance": 1.3480855552,
+          "runs": [
+            {
+              "seed": 42,
+              "time": 0.17545047999919916,
+              "train_mse": 0.6271853535344545,
+              "test_mse": 0.6413445452167652,
+              "dead_zero": 0,
+              "imbalance": 1.3480855552,
+              "stats": {
+                "time": 0.17545047999919916,
+                "n_splits": 1049,
+                "spectral_d_low": 256,
+                "spectral_var": 1.0,
+                "used_ivf": false,
+                "used_int8": true,
+                "t_breakdown": {
+                  "mu": 0.003,
+                  "svd": 0.0,
+                  "low": 0.0,
+                  "enc": 0.021,
+                  "full": 0.141,
+                  "pol": 0.011
+                }
+              }
+            },
+            {
+              "seed": 43,
+              "time": 0.17336711299958552,
+              "train_mse": 0.6271557756427861,
+              "test_mse": 0.6412653114184738,
+              "dead_zero": 0,
+              "imbalance": 1.3398079488,
+              "stats": {
+                "time": 0.17336711299958552,
+                "n_splits": 1039,
+                "spectral_d_low": 256,
+                "spectral_var": 1.0,
+                "used_ivf": false,
+                "used_int8": true,
+                "t_breakdown": {
+                  "mu": 0.003,
+                  "svd": 0.0,
+                  "low": 0.0,
+                  "enc": 0.02,
+                  "full": 0.14,
+                  "pol": 0.011
+                }
+              }
+            },
+            {
+              "seed": 44,
+              "time": 0.177202997000677,
+              "train_mse": 0.6274597658945248,
+              "test_mse": 0.6412840196139179,
+              "dead_zero": 0,
+              "imbalance": 1.4719401984,
+              "stats": {
+                "time": 0.177202997000677,
+                "n_splits": 1138,
+                "spectral_d_low": 256,
+                "spectral_var": 1.0,
+                "used_ivf": false,
+                "used_int8": true,
+                "t_breakdown": {
+                  "mu": 0.003,
+                  "svd": 0.0,
+                  "low": 0.0,
+                  "enc": 0.021,
+                  "full": 0.143,
+                  "pol": 0.011
+                }
+              }
+            }
+          ]
+        },
+        "j-means v2 GPU [quality]": {
+          "time": 0.15406163399984507,
+          "train_mse": 0.6270875051257853,
+          "test_mse": 0.6413912259195,
+          "dead_zero": 0,
+          "dead_max": 1,
+          "imbalance": 1.3677991936,
+          "runs": [
+            {
+              "seed": 42,
+              "time": 0.15406163399984507,
+              "train_mse": 0.6271508483677544,
+              "test_mse": 0.6414125789515674,
+              "dead_zero": 1,
+              "imbalance": 1.3747687424,
+              "stats": {
+                "time": 0.15406163399984507,
+                "n_splits": 892,
+                "spectral_d_low": 256,
+                "spectral_var": 1.0,
+                "used_ivf": false,
+                "used_int8": true,
+                "t_breakdown": {
+                  "mu": 0.003,
+                  "svd": 0.0,
+                  "low": 0.0,
+                  "enc": 0.021,
+                  "full": 0.119,
+                  "pol": 0.011
+                }
+              }
+            },
+            {
+              "seed": 43,
+              "time": 0.15851693200056616,
+              "train_mse": 0.6270875051257853,
+              "test_mse": 0.6413912259195,
+              "dead_zero": 0,
+              "imbalance": 1.3677991936,
+              "stats": {
+                "time": 0.15851693200056616,
+                "n_splits": 872,
+                "spectral_d_low": 256,
+                "spectral_var": 1.0,
+                "used_ivf": false,
+                "used_int8": true,
+                "t_breakdown": {
+                  "mu": 0.003,
+                  "svd": 0.0,
+                  "low": 0.0,
+                  "enc": 0.02,
+                  "full": 0.125,
+                  "pol": 0.011
+                }
+              }
+            },
+            {
+              "seed": 44,
+              "time": 0.15170396600024105,
+              "train_mse": 0.6270574451054539,
+              "test_mse": 0.641271480604168,
+              "dead_zero": 0,
+              "imbalance": 1.3406019584,
+              "stats": {
+                "time": 0.15170396600024105,
+                "n_splits": 880,
+                "spectral_d_low": 256,
+                "spectral_var": 1.0,
+                "used_ivf": false,
+                "used_int8": true,
+                "t_breakdown": {
+                  "mu": 0.003,
+                  "svd": 0.0,
+                  "low": 0.0,
+                  "enc": 0.02,
+                  "full": 0.118,
+                  "pol": 0.011
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "SIFT-1M (k=16384)": {
+      "n": 1000000,
+      "d": 128,
+      "k": 16384,
+      "n_test": 10000,
+      "methods": {
+        "MetaEmeans@2 (FP16)": {
+          "time": 3.259902411999974,
+          "train_mse": 38234.616596865526,
+          "test_mse": 41630.85451326526,
+          "dead_zero": 0,
+          "dead_max": 0,
+          "imbalance": 1.227352178688,
+          "runs": [
+            {
+              "seed": 42,
+              "time": 3.259902411999974,
+              "train_mse": 38235.34134729517,
+              "test_mse": 41702.63000294443,
+              "dead_zero": 0,
+              "imbalance": 1.227352178688
+            },
+            {
+              "seed": 43,
+              "time": 3.248260588999983,
+              "train_mse": 38230.019518044566,
+              "test_mse": 41630.85451326526,
+              "dead_zero": 0,
+              "imbalance": 1.230109999104
+            },
+            {
+              "seed": 44,
+              "time": 3.2666488169998047,
+              "train_mse": 38234.616596865526,
+              "test_mse": 41611.72752065185,
+              "dead_zero": 0,
+              "imbalance": 1.227073978368
+            }
+          ]
+        },
+        "MetaEmeans@5 (FP16)": {
+          "time": 7.849136460999944,
+          "train_mse": 37744.362584471615,
+          "test_mse": 41529.30357938248,
+          "dead_zero": 0,
+          "dead_max": 0,
+          "imbalance": 1.22819805184,
+          "runs": [
+            {
+              "seed": 42,
+              "time": 7.847284926999237,
+              "train_mse": 37739.58019377666,
+              "test_mse": 41584.71765726535,
+              "dead_zero": 0,
+              "imbalance": 1.22819805184
+            },
+            {
+              "seed": 43,
+              "time": 7.849136460999944,
+              "train_mse": 37744.362584471615,
+              "test_mse": 41529.30357938248,
+              "dead_zero": 0,
+              "imbalance": 1.226713726976
+            },
+            {
+              "seed": 44,
+              "time": 7.866450514999997,
+              "train_mse": 37744.82842285281,
+              "test_mse": 41510.80065901452,
+              "dead_zero": 0,
+              "imbalance": 1.229760790528
+            }
+          ]
+        },
+        "MetaEmeans@5 (FP32-in)": {
+          "time": 14.294946889999665,
+          "train_mse": 37746.15081245793,
+          "test_mse": 41546.93704795162,
+          "dead_zero": 0,
+          "dead_max": 0,
+          "imbalance": 1.227552948224,
+          "runs": [
+            {
+              "seed": 42,
+              "time": 14.468229338999663,
+              "train_mse": 37742.056726417104,
+              "test_mse": 41565.42517546011,
+              "dead_zero": 0,
+              "imbalance": 1.227552948224
+            },
+            {
+              "seed": 43,
+              "time": 14.294946889999665,
+              "train_mse": 37747.913480129995,
+              "test_mse": 41546.93704795162,
+              "dead_zero": 0,
+              "imbalance": 1.227178737664
+            },
+            {
+              "seed": 44,
+              "time": 14.148582709999573,
+              "train_mse": 37746.15081245793,
+              "test_mse": 41529.437762219444,
+              "dead_zero": 0,
+              "imbalance": 1.2291555328
+            }
+          ]
+        },
+        "e-means-ivf@5 (GPU FP16)": {
+          "time": 5.512894108999717,
+          "train_mse": 39115.74915016904,
+          "test_mse": 42412.36439618766,
+          "dead_zero": 0,
+          "dead_max": 0,
+          "imbalance": 1.700566073344,
+          "runs": [
+            {
+              "seed": 42,
+              "time": 5.495869905000291,
+              "train_mse": 39115.74915016904,
+              "test_mse": 42465.525901952875,
+              "dead_zero": 0,
+              "imbalance": 1.700566073344
+            },
+            {
+              "seed": 43,
+              "time": 5.534413329999552,
+              "train_mse": 39120.97587373163,
+              "test_mse": 42412.36439618766,
+              "dead_zero": 0,
+              "imbalance": 1.701222940672
+            },
+            {
+              "seed": 44,
+              "time": 5.512894108999717,
+              "train_mse": 39106.73415879212,
+              "test_mse": 42408.33895100779,
+              "dead_zero": 0,
+              "imbalance": 1.697867726848
+            }
+          ]
+        },
+        "j-means v2 GPU [fast]": {
+          "time": 2.447141247000218,
+          "train_mse": 38467.84677226172,
+          "test_mse": 41653.41543193722,
+          "dead_zero": 0,
+          "dead_max": 0,
+          "imbalance": 1.203480526848,
+          "runs": [
+            {
+              "seed": 42,
+              "time": 2.51962891400035,
+              "train_mse": 38467.84677226172,
+              "test_mse": 41677.05016293939,
+              "dead_zero": 0,
+              "imbalance": 1.203963461632,
+              "stats": {
+                "time": 2.51962891400035,
+                "n_splits": 5977,
+                "spectral_d_low": 128,
+                "spectral_var": 1.0,
+                "used_ivf": false,
+                "used_int8": false,
+                "t_breakdown": {
+                  "mu": 0.016,
+                  "svd": 0.0,
+                  "low": 0.0,
+                  "enc": 0.104,
+                  "full": 1.497,
+                  "pol": 0.902
+                }
+              }
+            },
+            {
+              "seed": 43,
+              "time": 2.447141247000218,
+              "train_mse": 38464.58564394567,
+              "test_mse": 41653.41543193722,
+              "dead_zero": 0,
+              "imbalance": 1.20187895808,
+              "stats": {
+                "time": 2.447141247000218,
+                "n_splits": 5994,
+                "spectral_d_low": 128,
+                "spectral_var": 1.0,
+                "used_ivf": false,
+                "used_int8": false,
+                "t_breakdown": {
+                  "mu": 0.015,
+                  "svd": 0.0,
+                  "low": 0.0,
+                  "enc": 0.124,
+                  "full": 1.524,
+                  "pol": 0.784
+                }
+              }
+            },
+            {
+              "seed": 44,
+              "time": 2.400517361999846,
+              "train_mse": 38474.673149132395,
+              "test_mse": 41630.88499913157,
+              "dead_zero": 0,
+              "imbalance": 1.203480526848,
+              "stats": {
+                "time": 2.400517361999846,
+                "n_splits": 5948,
+                "spectral_d_low": 128,
+                "spectral_var": 1.0,
+                "used_ivf": false,
+                "used_int8": false,
+                "t_breakdown": {
+                  "mu": 0.015,
+                  "svd": 0.0,
+                  "low": 0.0,
+                  "enc": 0.108,
+                  "full": 1.492,
+                  "pol": 0.785
+                }
+              }
+            }
+          ]
+        },
+        "j-means v2 GPU [balanced]": {
+          "time": 3.3926373269996475,
+          "train_mse": 38124.15779295186,
+          "test_mse": 41589.08682360392,
+          "dead_zero": 0,
+          "dead_max": 0,
+          "imbalance": 1.19987339264,
+          "runs": [
+            {
+              "seed": 42,
+              "time": 3.3926373269996475,
+              "train_mse": 38124.15779295186,
+              "test_mse": 41599.43439572173,
+              "dead_zero": 0,
+              "imbalance": 1.201212653568,
+              "stats": {
+                "time": 3.3926373269996475,
+                "n_splits": 5456,
+                "spectral_d_low": 128,
+                "spectral_var": 1.0,
+                "used_ivf": false,
+                "used_int8": false,
+                "t_breakdown": {
+                  "mu": 0.017,
+                  "svd": 0.0,
+                  "low": 0.0,
+                  "enc": 0.106,
+                  "full": 2.484,
+                  "pol": 0.785
+                }
+              }
+            },
+            {
+              "seed": 43,
+              "time": 3.4724073879997377,
+              "train_mse": 38123.78405517646,
+              "test_mse": 41589.08682360392,
+              "dead_zero": 0,
+              "imbalance": 1.19987339264,
+              "stats": {
+                "time": 3.4724073879997377,
+                "n_splits": 5365,
+                "spectral_d_low": 128,
+                "spectral_var": 1.0,
+                "used_ivf": false,
+                "used_int8": false,
+                "t_breakdown": {
+                  "mu": 0.015,
+                  "svd": 0.0,
+                  "low": 0.0,
+                  "enc": 0.137,
+                  "full": 2.537,
+                  "pol": 0.783
+                }
+              }
+            },
+            {
+              "seed": 44,
+              "time": 3.3801652860001923,
+              "train_mse": 38131.42409765073,
+              "test_mse": 41560.23629326543,
+              "dead_zero": 0,
+              "imbalance": 1.194764730368,
+              "stats": {
+                "time": 3.3801652860001923,
+                "n_splits": 5379,
+                "spectral_d_low": 128,
+                "spectral_var": 1.0,
+                "used_ivf": false,
+                "used_int8": false,
+                "t_breakdown": {
+                  "mu": 0.015,
+                  "svd": 0.0,
+                  "low": 0.0,
+                  "enc": 0.105,
+                  "full": 2.477,
+                  "pol": 0.783
+                }
+              }
+            }
+          ]
+        },
+        "j-means v2 GPU [quality]": {
+          "time": 4.349581747999764,
+          "train_mse": 37938.94524895629,
+          "test_mse": 41545.4256603295,
+          "dead_zero": 0,
+          "dead_max": 0,
+          "imbalance": 1.194218651648,
+          "runs": [
+            {
+              "seed": 42,
+              "time": 4.3315362480007025,
+              "train_mse": 37940.317513373324,
+              "test_mse": 41548.560211395765,
+              "dead_zero": 0,
+              "imbalance": 1.194782326784,
+              "stats": {
+                "time": 4.3315362480007025,
+                "n_splits": 5957,
+                "spectral_d_low": 128,
+                "spectral_var": 1.0,
+                "used_ivf": false,
+                "used_int8": false,
+                "t_breakdown": {
+                  "mu": 0.015,
+                  "svd": 0.0,
+                  "low": 0.0,
+                  "enc": 0.107,
+                  "full": 3.429,
+                  "pol": 0.78
+                }
+              }
+            },
+            {
+              "seed": 43,
+              "time": 4.417516634000094,
+              "train_mse": 37938.43705203961,
+              "test_mse": 41545.4256603295,
+              "dead_zero": 0,
+              "imbalance": 1.191405453312,
+              "stats": {
+                "time": 4.417516634000094,
+                "n_splits": 5929,
+                "spectral_d_low": 128,
+                "spectral_var": 1.0,
+                "used_ivf": false,
+                "used_int8": false,
+                "t_breakdown": {
+                  "mu": 0.015,
+                  "svd": 0.0,
+                  "low": 0.0,
+                  "enc": 0.13,
+                  "full": 3.489,
+                  "pol": 0.783
+                }
+              }
+            },
+            {
+              "seed": 44,
+              "time": 4.349581747999764,
+              "train_mse": 37938.94524895629,
+              "test_mse": 41540.70227467628,
+              "dead_zero": 0,
+              "imbalance": 1.194218651648,
+              "stats": {
+                "time": 4.349581747999764,
+                "n_splits": 5880,
+                "spectral_d_low": 128,
+                "spectral_var": 1.0,
+                "used_ivf": false,
+                "used_int8": false,
+                "t_breakdown": {
+                  "mu": 0.015,
+                  "svd": 0.0,
+                  "low": 0.0,
+                  "enc": 0.11,
+                  "full": 3.45,
+                  "pol": 0.774
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "GloVe-1M (k=16384)": {
+      "n": 1183514,
+      "d": 100,
+      "k": 16384,
+      "n_test": 10000,
+      "methods": {
+        "MetaEmeans@2 (FP16)": {
+          "time": 3.952914972999679,
+          "train_mse": 19.693381316192138,
+          "test_mse": 20.631622793287033,
+          "dead_zero": 1,
+          "dead_max": 1,
+          "imbalance": 1.475037295330867,
+          "runs": [
+            {
+              "seed": 42,
+              "time": 3.968912800999533,
+              "train_mse": 19.697597122031745,
+              "test_mse": 20.62648710149315,
+              "dead_zero": 0,
+              "imbalance": 1.475037295330867
+            },
+            {
+              "seed": 43,
+              "time": 3.9503579550000723,
+              "train_mse": 19.693381316192138,
+              "test_mse": 20.631622793287033,
+              "dead_zero": 1,
+              "imbalance": 1.4825465354441978
+            },
+            {
+              "seed": 44,
+              "time": 3.952914972999679,
+              "train_mse": 19.69331031513705,
+              "test_mse": 20.656882116794137,
+              "dead_zero": 1,
+              "imbalance": 1.4745811605366526
+            }
+          ]
+        },
+        "MetaEmeans@5 (FP16)": {
+          "time": 9.656861757000115,
+          "train_mse": 19.469315530225362,
+          "test_mse": 20.508950592259836,
+          "dead_zero": 0,
+          "dead_max": 0,
+          "imbalance": 1.4724485701252976,
+          "runs": [
+            {
+              "seed": 42,
+              "time": 9.6545222069999,
+              "train_mse": 19.468853648258317,
+              "test_mse": 20.51247945906137,
+              "dead_zero": 0,
+              "imbalance": 1.4724485701252976
+            },
+            {
+              "seed": 43,
+              "time": 9.656861757000115,
+              "train_mse": 19.47029702075822,
+              "test_mse": 20.508950592259836,
+              "dead_zero": 0,
+              "imbalance": 1.4724809005328061
+            },
+            {
+              "seed": 44,
+              "time": 9.658317405000162,
+              "train_mse": 19.469315530225362,
+              "test_mse": 20.50842700692527,
+              "dead_zero": 0,
+              "imbalance": 1.4649490384917903
+            }
+          ]
+        },
+        "MetaEmeans@5 (FP32-in)": {
+          "time": 16.370910295999238,
+          "train_mse": 19.472810512816498,
+          "test_mse": 20.52148350503492,
+          "dead_zero": 0,
+          "dead_max": 0,
+          "imbalance": 1.4675952191827732,
+          "runs": [
+            {
+              "seed": 42,
+              "time": 16.370910295999238,
+              "train_mse": 19.472810512816498,
+              "test_mse": 20.52148350503492,
+              "dead_zero": 0,
+              "imbalance": 1.4656644949699655
+            },
+            {
+              "seed": 43,
+              "time": 16.375368514,
+              "train_mse": 19.47184954633443,
+              "test_mse": 20.51437749563483,
+              "dead_zero": 0,
+              "imbalance": 1.4675952191827732
+            },
+            {
+              "seed": 44,
+              "time": 16.370354622999912,
+              "train_mse": 19.472861780987127,
+              "test_mse": 20.521579473339898,
+              "dead_zero": 0,
+              "imbalance": 1.4735944748655279
+            }
+          ]
+        },
+        "e-means-ivf@5 (GPU FP16)": {
+          "time": 8.1619627150003,
+          "train_mse": 19.980761883555576,
+          "test_mse": 20.94454969904838,
+          "dead_zero": 0,
+          "dead_max": 0,
+          "imbalance": 2.2956697357960394,
+          "runs": [
+            {
+              "seed": 42,
+              "time": 8.1619627150003,
+              "train_mse": 19.97864187883693,
+              "test_mse": 20.93350520406877,
+              "dead_zero": 0,
+              "imbalance": 2.2994696581928933
+            },
+            {
+              "seed": 43,
+              "time": 8.174890565999704,
+              "train_mse": 19.980761883555576,
+              "test_mse": 20.962847500929165,
+              "dead_zero": 0,
+              "imbalance": 2.286854623267699
+            },
+            {
+              "seed": 44,
+              "time": 7.6846296749999965,
+              "train_mse": 19.981917285504636,
+              "test_mse": 20.94454969904838,
+              "dead_zero": 0,
+              "imbalance": 2.2956697357960394
+            }
+          ]
+        },
+        "j-means v2 GPU [fast]": {
+          "time": 2.85057573999984,
+          "train_mse": 20.197973951872388,
+          "test_mse": 21.072425621043294,
+          "dead_zero": 7,
+          "dead_max": 11,
+          "imbalance": 2.6206207901517393,
+          "runs": [
+            {
+              "seed": 42,
+              "time": 3.3413065909999204,
+              "train_mse": 20.198594573773267,
+              "test_mse": 21.071401125781037,
+              "dead_zero": 7,
+              "imbalance": 2.5849580346708483,
+              "stats": {
+                "time": 3.3413065909999204,
+                "n_splits": 5859,
+                "spectral_d_low": 100,
+                "spectral_var": 1.0,
+                "used_ivf": false,
+                "used_int8": false,
+                "t_breakdown": {
+                  "mu": 0.014,
+                  "svd": 0.0,
+                  "low": 0.0,
+                  "enc": 0.095,
+                  "full": 2.206,
+                  "pol": 1.026
+                }
+              }
+            },
+            {
+              "seed": 43,
+              "time": 2.8407147800007806,
+              "train_mse": 20.197973951872388,
+              "test_mse": 21.072580562716308,
+              "dead_zero": 4,
+              "imbalance": 2.6206207901517393,
+              "stats": {
+                "time": 2.8407147800007806,
+                "n_splits": 5808,
+                "spectral_d_low": 100,
+                "spectral_var": 1.0,
+                "used_ivf": false,
+                "used_int8": false,
+                "t_breakdown": {
+                  "mu": 0.014,
+                  "svd": 0.0,
+                  "low": 0.0,
+                  "enc": 0.067,
+                  "full": 1.827,
+                  "pol": 0.933
+                }
+              }
+            },
+            {
+              "seed": 44,
+              "time": 2.85057573999984,
+              "train_mse": 20.191889571308902,
+              "test_mse": 21.072425621043294,
+              "dead_zero": 11,
+              "imbalance": 2.6279403756965656,
+              "stats": {
+                "time": 2.85057573999984,
+                "n_splits": 5858,
+                "spectral_d_low": 100,
+                "spectral_var": 1.0,
+                "used_ivf": false,
+                "used_int8": false,
+                "t_breakdown": {
+                  "mu": 0.014,
+                  "svd": 0.0,
+                  "low": 0.0,
+                  "enc": 0.068,
+                  "full": 1.833,
+                  "pol": 0.935
+                }
+              }
+            }
+          ]
+        },
+        "j-means v2 GPU [balanced]": {
+          "time": 4.041601683999943,
+          "train_mse": 19.76374142281254,
+          "test_mse": 20.69258633564233,
+          "dead_zero": 0,
+          "dead_max": 0,
+          "imbalance": 1.611500342760262,
+          "runs": [
+            {
+              "seed": 42,
+              "time": 4.041601683999943,
+              "train_mse": 19.7757094120855,
+              "test_mse": 20.700201999666152,
+              "dead_zero": 0,
+              "imbalance": 1.6292394431545294,
+              "stats": {
+                "time": 4.041601683999943,
+                "n_splits": 10118,
+                "spectral_d_low": 100,
+                "spectral_var": 1.0,
+                "used_ivf": false,
+                "used_int8": false,
+                "t_breakdown": {
+                  "mu": 0.014,
+                  "svd": 0.0,
+                  "low": 0.0,
+                  "enc": 0.067,
+                  "full": 3.033,
+                  "pol": 0.927
+                }
+              }
+            },
+            {
+              "seed": 43,
+              "time": 4.172395395000422,
+              "train_mse": 19.76374142281254,
+              "test_mse": 20.666269307298002,
+              "dead_zero": 0,
+              "imbalance": 1.611500342760262,
+              "stats": {
+                "time": 4.172395395000422,
+                "n_splits": 10165,
+                "spectral_d_low": 100,
+                "spectral_var": 1.0,
+                "used_ivf": false,
+                "used_int8": false,
+                "t_breakdown": {
+                  "mu": 0.014,
+                  "svd": 0.0,
+                  "low": 0.0,
+                  "enc": 0.102,
+                  "full": 3.127,
+                  "pol": 0.929
+                }
+              }
+            },
+            {
+              "seed": 44,
+              "time": 4.039827595999668,
+              "train_mse": 19.75688304990861,
+              "test_mse": 20.69258633564233,
+              "dead_zero": 0,
+              "imbalance": 1.5782471617897877,
+              "stats": {
+                "time": 4.039827595999668,
+                "n_splits": 10294,
+                "spectral_d_low": 100,
+                "spectral_var": 1.0,
+                "used_ivf": false,
+                "used_int8": false,
+                "t_breakdown": {
+                  "mu": 0.014,
+                  "svd": 0.0,
+                  "low": 0.0,
+                  "enc": 0.067,
+                  "full": 3.034,
+                  "pol": 0.924
+                }
+              }
+            }
+          ]
+        },
+        "j-means v2 GPU [quality]": {
+          "time": 5.15057589800017,
+          "train_mse": 19.60869541176504,
+          "test_mse": 20.57704408086606,
+          "dead_zero": 0,
+          "dead_max": 0,
+          "imbalance": 1.4262954161952908,
+          "runs": [
+            {
+              "seed": 42,
+              "time": 5.146140871999705,
+              "train_mse": 19.611496616907523,
+              "test_mse": 20.57704408086606,
+              "dead_zero": 0,
+              "imbalance": 1.4262954161952908,
+              "stats": {
+                "time": 5.146140871999705,
+                "n_splits": 12877,
+                "spectral_d_low": 100,
+                "spectral_var": 1.0,
+                "used_ivf": false,
+                "used_int8": false,
+                "t_breakdown": {
+                  "mu": 0.014,
+                  "svd": 0.0,
+                  "low": 0.0,
+                  "enc": 0.07,
+                  "full": 4.136,
+                  "pol": 0.926
+                }
+              }
+            },
+            {
+              "seed": 43,
+              "time": 5.17546446400047,
+              "train_mse": 19.60869541176504,
+              "test_mse": 20.582890503087228,
+              "dead_zero": 0,
+              "imbalance": 1.4372470493147698,
+              "stats": {
+                "time": 5.17546446400047,
+                "n_splits": 12845,
+                "spectral_d_low": 100,
+                "spectral_var": 1.0,
+                "used_ivf": false,
+                "used_int8": false,
+                "t_breakdown": {
+                  "mu": 0.014,
+                  "svd": 0.0,
+                  "low": 0.0,
+                  "enc": 0.067,
+                  "full": 4.161,
+                  "pol": 0.934
+                }
+              }
+            },
+            {
+              "seed": 44,
+              "time": 5.15057589800017,
+              "train_mse": 19.604908792746837,
+              "test_mse": 20.575686131285842,
+              "dead_zero": 0,
+              "imbalance": 1.424717074709186,
+              "stats": {
+                "time": 5.15057589800017,
+                "n_splits": 12830,
+                "spectral_d_low": 100,
+                "spectral_var": 1.0,
+                "used_ivf": false,
+                "used_int8": false,
+                "t_breakdown": {
+                  "mu": 0.014,
+                  "svd": 0.0,
+                  "low": 0.0,
+                  "enc": 0.066,
+                  "full": 4.14,
+                  "pol": 0.93
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

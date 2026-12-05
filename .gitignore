@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+build/
+dist/
+*.egg-info/
+.venv/
+data/
+jmeans/_csrc/*.so
+jmeans/_csrc/*.dylib
+.pytest_cache/
