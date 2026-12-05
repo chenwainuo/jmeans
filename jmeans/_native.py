@@ -290,6 +290,34 @@ def get_lib(lib_path=None):
     ]
     lib.jm_vnl_ema_epoch.restype = ctypes.c_int
 
+    lib.jm_exact_assign_centered_f32.argtypes = [
+        c_f32_p, ctypes.c_int64, ctypes.c_int, c_f32_p, ctypes.c_int32, c_i32_p, c_f64_p,
+    ]
+    lib.jm_exact_assign_centered_f32.restype = ctypes.c_int
+
+    lib.jm_exact_assign_centered_f64.argtypes = [
+        c_f64_p, ctypes.c_int64, ctypes.c_int, c_f64_p, ctypes.c_int32, c_i32_p, c_f64_p,
+    ]
+    lib.jm_exact_assign_centered_f64.restype = ctypes.c_int
+
+    lib.jm_exact_fp32_ema_epoch.argtypes = [
+        c_f32_p, c_f32_p, ctypes.c_int64, ctypes.c_int,
+        c_i64_p, ctypes.c_int64, ctypes.c_int64,
+        c_f32_p, c_f32_p, c_f64_p, c_f32_p, c_f32_p, c_f64_p, c_u8_p,
+        ctypes.c_int32,
+        ctypes.c_int, ctypes.c_int, ctypes.c_double, ctypes.c_int64, c_i64_p,
+        ctypes.c_double, ctypes.c_int32, ctypes.c_int32,
+        c_i32_p, c_i32_p, c_i64_p,
+    ]
+    lib.jm_exact_fp32_ema_epoch.restype = ctypes.c_int
+
+    lib.jm_exact_fp32_lloyd_pass.argtypes = [
+        c_f32_p, c_f32_p, ctypes.c_int64, ctypes.c_int,
+        c_f32_p, ctypes.c_int32,
+        c_i64_p, c_i64_p, c_i64_p,
+    ]
+    lib.jm_exact_fp32_lloyd_pass.restype = ctypes.c_int
+
     if lib_path is None:
         _LIB = lib
     return lib
@@ -821,3 +849,80 @@ def vnl_ema_epoch(
         int(fp32_macs.value),
         float(stay_rate.value),
     )
+
+
+def exact_assign_centered(x, centers, compute_sse=True):
+    """Fast OpenMP-parallel exact centered assignment for float32 or float64."""
+    if x.dtype == np.float64 or centers.dtype == np.float64:
+        x64 = np.ascontiguousarray(x, dtype=np.float64)
+        c64 = np.ascontiguousarray(centers, dtype=np.float64)
+        n, d = x64.shape
+        k = c64.shape[0]
+        labels = np.empty(n, dtype=np.int32)
+        sse = ctypes.c_double(0.0)
+        _check_rc(
+            get_lib().jm_exact_assign_centered_f64(
+                _f64_p(x64), n, d, _f64_p(c64), k, _i32_p(labels),
+                ctypes.byref(sse) if compute_sse else None,
+            ),
+            "jm_exact_assign_centered_f64",
+        )
+        return labels, max(0.0, float(sse.value))
+    x32 = np.ascontiguousarray(x, dtype=np.float32)
+    c32 = np.ascontiguousarray(centers, dtype=np.float32)
+    n, d = x32.shape
+    k = c32.shape[0]
+    labels = np.empty(n, dtype=np.int32)
+    sse = ctypes.c_double(0.0)
+    _check_rc(
+        get_lib().jm_exact_assign_centered_f32(
+            _f32_p(x32), n, d, _f32_p(c32), k, _i32_p(labels),
+            ctypes.byref(sse) if compute_sse else None,
+        ),
+        "jm_exact_assign_centered_f32",
+    )
+    return labels, max(0.0, float(sse.value))
+
+
+def exact_fp32_ema_epoch(
+    x, mu, order, rows, B,
+    centroids, usage, rem_cost, U, axes, split_stats, visited,
+    do_revival, check_every, gain_margin, min_revival_points, points_seen,
+    alpha0, start_step, total_steps,
+):
+    n, d = x.shape
+    k = centroids.shape[0]
+    io_pts = ctypes.c_int64(int(points_seen))
+    end_step = ctypes.c_int32(int(start_step))
+    n_splits = ctypes.c_int32(0)
+    fp32_macs = ctypes.c_int64(0)
+    _check_rc(
+        get_lib().jm_exact_fp32_ema_epoch(
+            _f32_p(x), _f32_p(mu), n, d,
+            _i64_p(np.ascontiguousarray(order, dtype=np.int64)), int(rows), int(B),
+            _f32_p(centroids), _f32_p(usage), _f64_p(rem_cost), _f32_p(U), _f32_p(axes),
+            _f64_p(split_stats), _u8_p(visited),
+            k,
+            1 if do_revival else 0, int(check_every), float(gain_margin), int(min_revival_points),
+            ctypes.byref(io_pts),
+            float(alpha0), int(start_step), int(total_steps),
+            ctypes.byref(end_step), ctypes.byref(n_splits), ctypes.byref(fp32_macs),
+        ),
+        "jm_exact_fp32_ema_epoch",
+    )
+    return int(io_pts.value), int(end_step.value), int(n_splits.value), int(fp32_macs.value)
+
+
+def exact_fp32_lloyd_pass(x, mu, centroids, out_labels=None, out_counts=None):
+    n, d = x.shape
+    k = centroids.shape[0]
+    fp32_macs = ctypes.c_int64(0)
+    _check_rc(
+        get_lib().jm_exact_fp32_lloyd_pass(
+            _f32_p(x), _f32_p(mu), n, d,
+            _f32_p(centroids), k,
+            _i64_p(out_labels), _i64_p(out_counts), ctypes.byref(fp32_macs),
+        ),
+        "jm_exact_fp32_lloyd_pass",
+    )
+    return int(fp32_macs.value)

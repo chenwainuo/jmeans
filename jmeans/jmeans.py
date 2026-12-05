@@ -477,10 +477,150 @@ class JMeans:
         M_vnl = min(int(preset["vnl_M"]), k, 64)
         use_vnl = self.use_vnl and self.use_polish and (k >= max(128, 2 * M_vnl)) and (n >= 2 * k)
 
-        # ---- Stage 0: Global FP64 Mean + Spectral Gate + IHCQ Quantization + Seeding ----
+        # ---- Stage 0: Global FP64 Mean + Finiteness Check + Effective-Dim Check ----
         t0 = time.perf_counter()
         mu = _native.compute_mean_f64(x)
+        if not np.all(np.isfinite(mu)):
+            raise ValueError("Input X contains NaN or infinity.")
         fp32_macs += int(n) * int(d)
+
+        # Measure coordinate participation ratio (effective dimension) on a random sample
+        # (avoids periodic/sorted-row bias from deterministic striding).
+        rng_chk = np.random.default_rng(self.seed + 1)
+        n_chk = min(n, 2048)
+        chk_idx = rng_chk.choice(n, size=n_chk, replace=False) if n_chk < n else np.arange(n)
+        xs_chk = x[chk_idx].astype(np.float64) - mu.astype(np.float64)
+        col_v = np.mean(xs_chk * xs_chk, axis=0)
+        tot_v = float(col_v.sum())
+        eff_dim = (tot_v * tot_v) / max(float(np.sum(col_v * col_v)), 1e-30) if tot_v > 0.0 else float(d)
+
+        use_exact_fp32_path = (
+            (self.use_pca is not True)
+            and ((d < 24) or (k <= 64) or (eff_dim < 3.0))
+        )
+        if use_exact_fp32_path:
+            # Subsample only when n/k is very large (>= 512 pts/cluster and n >= 20K)
+            # so small-k big-n workloads avoid redundant full scans while still catching rare clusters.
+            if n >= 20_000 and n > 512 * k:
+                n_tr = min(n, max(8192, 512 * k))
+                rng_sub = np.random.default_rng(self.seed + 5)
+                sub_idx = rng_sub.choice(n, size=n_tr, replace=False)
+                x_tr = np.ascontiguousarray(x[sub_idx], dtype=np.float32)
+            else:
+                x_tr = x
+                n_tr = n
+
+            # Fast exact-FP32 clipped D^2 seeding on centered sketch (zero INT8 padding!)
+            rng_in = np.random.default_rng(self.seed + 17)
+            ns_init = min(n_tr, max(2048, 12 * k))
+            idx_in = rng_in.choice(n_tr, size=ns_init, replace=False) if ns_init < n_tr else np.arange(n_tr)
+            xs_in = np.ascontiguousarray(x_tr[idx_in].astype(np.float64) - mu.astype(np.float64), dtype=np.float32)
+            xs_n2 = np.einsum("ij,ij->i", xs_in, xs_in)
+            c_cur = np.empty((k, d), dtype=np.float32)
+            first_i = int(rng_in.integers(0, ns_init))
+            c_cur[0] = xs_in[first_i]
+            min_d2 = np.maximum(0.0, xs_n2 + float(xs_n2[first_i]) - 2.0 * (xs_in @ c_cur[0]))
+            for j in range(1, k):
+                cap = float(np.percentile(min_d2, 98.0))
+                w_d = np.minimum(min_d2, cap)
+                sw = float(w_d.sum())
+                if sw > 0.0 and np.isfinite(sw):
+                    pick = int(rng_in.choice(ns_init, p=w_d / sw))
+                else:
+                    pick = int(rng_in.integers(0, ns_init))
+                c_cur[j] = xs_in[pick]
+                d2_j = np.maximum(0.0, xs_n2 + float(xs_n2[pick]) - 2.0 * (xs_in @ c_cur[j]))
+                np.minimum(min_d2, d2_j, out=min_d2)
+            fp32_macs += int(ns_init) * int(k) * int(d)
+            timings["stage0_prep_init"] = time.perf_counter() - t0
+
+            E_fp32 = {"fast": 2, "balanced": 3, "quality": 4}[self.effort]
+            if k <= 32 and self.effort != "quality":
+                E_fp32 = 2
+            recipe = resolve_emeans_recipe(n_tr, k, d, float(E_fp32))
+            B_ex = recipe["batch_size"]
+            alpha0_ex = recipe["alpha0"]
+            steps_ep_ex = (n_tr + B_ex - 1) // B_ex
+            total_steps_ex = max(1, E_fp32 * steps_ep_ex)
+
+            usage = np.full(k, _INIT_USAGE, dtype=np.float32)
+            rem_cost = np.zeros(k, dtype=np.float64)
+            U = np.zeros((k, d), dtype=np.float32)
+            rng_ax = np.random.default_rng(self.seed + 29)
+            axes = rng_ax.standard_normal((k, d)).astype(np.float32)
+            axes /= np.maximum(np.linalg.norm(axes, axis=1, keepdims=True), 1e-12)
+            split_stats = np.zeros((k, 5), dtype=np.float64)
+            visited = np.zeros(k, dtype=np.uint8)
+            min_rev_ex = min(n_tr // 4, max(n_tr // 8, 4 * k))
+            points_seen = 0
+            total_splits = 0
+            step = 0
+
+            t2 = time.perf_counter()
+            for ep in range(E_fp32):
+                order = np.random.RandomState(_epoch_seed(self.seed, ep)).permutation(n_tr).astype(np.int64)
+                points_seen, step, sp, fm = _native.exact_fp32_ema_epoch(
+                    x_tr, mu, order, n_tr, B_ex,
+                    c_cur, usage, rem_cost, U, axes, split_stats, visited,
+                    True, _CHECK_UNUSED_EVERY, self.gain_margin, min_rev_ex, points_seen,
+                    alpha0_ex, step, total_steps_ex,
+                )
+                total_splits += sp
+                fp32_macs += fm
+            timings["stage2_full_ema"] = time.perf_counter() - t2
+
+            # 1-2 fast exact FP32 Lloyd polish passes + zero-dead guarantee
+            t3 = time.perf_counter()
+            counts_ll = np.zeros(k, dtype=np.int64)
+            labels = np.zeros(n, dtype=np.int64)
+            rng_rep = np.random.default_rng(self.seed + 71)
+            n_pol = 4 if eff_dim < 3.0 else (2 if self.effort != "fast" else 1)
+            for p_it in range(n_pol):
+                is_last = (p_it == n_pol - 1)
+                use_full_pol = is_last and (n_tr == n or n * k * d <= 150_000_000)
+                if use_full_pol:
+                    fm_l = _native.exact_fp32_lloyd_pass(x, mu, c_cur, out_labels=labels, out_counts=counts_ll)
+                else:
+                    fm_l = _native.exact_fp32_lloyd_pass(x_tr, mu, c_cur, out_labels=None, out_counts=counts_ll)
+                fp32_macs += fm_l
+                ne = counts_ll > 0
+                if not ne.all():
+                    em = np.flatnonzero(~ne)
+                    non_em = np.flatnonzero(ne)
+                    if len(non_em) > 0:
+                        donors = non_em[np.argsort(-counts_ll[non_em])]
+                        src = donors[np.arange(len(em)) % len(donors)]
+                        ax_src = axes[src]
+                        scale = np.maximum(np.linalg.norm(c_cur[src], axis=1, keepdims=True) * 1e-3, 1e-4)
+                        c_cur[em] = c_cur[src] + ax_src * scale
+                        c_cur[src] = c_cur[src] - ax_src * scale
+                        if is_last and use_full_pol:
+                            fm_l2 = _native.exact_fp32_lloyd_pass(x, mu, c_cur, out_labels=labels, out_counts=counts_ll)
+                            fp32_macs += fm_l2
+            if n_tr < n and not (n * k * d <= 150_000_000):
+                c_abs_tmp = np.ascontiguousarray(c_cur + mu[None, :], dtype=np.float32)
+                lbl32, _ = _native.exact_assign_centered(x, c_abs_tmp, compute_sse=False)
+                labels = lbl32.astype(np.int64)
+            timings["stage3_polish"] = time.perf_counter() - t3
+
+            self.centroids = np.ascontiguousarray(c_cur + mu[None, :], dtype=np.float32)
+            self.assignments = labels
+            dt = time.perf_counter() - t_start
+            timings["total"] = dt
+            self.stats = {
+                "time": dt, "timings": timings, "effort": self.effort,
+                "fp32_macs": int(fp32_macs), "int8_macs": 0,
+                "raw_macs": int(fp32_macs), "byte_weighted_ops": int(fp32_macs),
+                "dist_ops": int(fp32_macs),
+                "use_subspace": False, "d_low": d, "captured_var": 1.0,
+                "use_vnl": False, "vnl_M": 0, "vnl_passes": 0, "stay_rate": 0.0,
+                "use_pscs_assign": False, "use_exact_fp32_path": True, "eff_dim": eff_dim,
+                "use_ivf": False, "balanced_ivf": False, "adaptive_rho": 0.0,
+                "K_c": 0, "L_ivf": 0, "L_probe": 0,
+                "n_splits": int(total_splits), "isa_level": _native.isa_level(),
+                "epochs": E_fp32 + n_pol,
+            }
+            return self.centroids, self.assignments
 
         use_subspace = False
         d_low = d

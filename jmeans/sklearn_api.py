@@ -77,52 +77,10 @@ def _resolve_n_jobs(n_jobs: Optional[int]) -> Optional[int]:
 
 
 def _exact_assign_f64_cpu(
-    X: np.ndarray, centers: np.ndarray, chunk_size: int = 8192
+    X: np.ndarray, centers: np.ndarray, compute_sse: bool = True
 ) -> tuple[np.ndarray, float]:
-    """Exact centered argmin and FP64 SSE (immune to shifted-data cancellation)."""
-    n, d = X.shape
-    k = centers.shape[0]
-    mu = np.mean(centers, axis=0, dtype=np.float64)
-    c64 = np.ascontiguousarray(centers.astype(np.float64) - mu)
-    c32 = np.ascontiguousarray(c64, dtype=np.float32)
-    c_norms = _native.row_norms_sq(c32)
-
-    labels = np.empty(n, dtype=np.int32)
-    total_sse = 0.0
-    top_r = min(8, k)
-
-    # Fast exact centered C++ OpenMP path for large float32 workloads (avoids giant
-    # (B, 8, d) Python einsum temporaries while still computing SSE in exact FP64).
-    use_fast_f32_argmin = (X.dtype == np.float32) and (n * k > 2_000_000) and (k > top_r)
-
-    for i0 in range(0, n, chunk_size):
-        i1 = min(i0 + chunk_size, n)
-        xb64 = X[i0:i1].astype(np.float64) - mu
-        if k <= top_r:
-            diff = xb64[:, None, :] - c64[None, :, :]
-            d2 = np.einsum("ijk,ijk->ij", diff, diff)
-            best = np.argmin(d2, axis=1)
-            labels[i0:i1] = best.astype(np.int32)
-            total_sse += float(np.sum(d2[np.arange(i1 - i0), best], dtype=np.float64))
-        elif use_fast_f32_argmin:
-            xb32 = np.ascontiguousarray(xb64, dtype=np.float32)
-            l1, _ = _native.exact_assign_top2(xb32, c32, c_norms=c_norms, need_top2=False)
-            labels[i0:i1] = l1
-            # Exact FP64 SSE on assigned centers (no (B, top_r, d) blowup)
-            diff = xb64 - c64[l1]
-            total_sse += float(np.sum(diff * diff, dtype=np.float64))
-        else:
-            xb32 = np.ascontiguousarray(xb64, dtype=np.float32)
-            cand, _ = _native.exact_assign_topk(xb32, c32, top_r, c_norms=c_norms)
-            c_cand = c64[cand]
-            diff = xb64[:, None, :] - c_cand
-            d2 = np.einsum("ijk,ijk->ij", diff, diff)
-            best_pos = np.argmin(d2, axis=1)
-            row_idx = np.arange(i1 - i0)
-            labels[i0:i1] = cand[row_idx, best_pos].astype(np.int32)
-            total_sse += float(np.sum(d2[row_idx, best_pos], dtype=np.float64))
-
-    return labels, max(0.0, total_sse)
+    """Fast OpenMP-parallel exact centered argmin and FP64 SSE (immune to shifted cancellation)."""
+    return _native.exact_assign_centered(X, centers, compute_sse=compute_sse)
 
 
 def _exact_euclidean_dists_cpu(
@@ -286,7 +244,7 @@ class KMeans(TransformerMixin, ClusterMixin, BaseEstimator):
         return "cuda" if has_cuda else "cpu"
 
     def fit(self, X, y=None):
-        """Compute j-means v2 clustering.
+        """Compute j-means v3 clustering.
 
         Parameters
         ----------
@@ -362,7 +320,17 @@ class KMeans(TransformerMixin, ClusterMixin, BaseEstimator):
             if req_threads is not None:
                 _native.set_num_threads(req_threads)
             try:
-                x32 = np.ascontiguousarray(X_val, dtype=np.float32)
+                # For float64 inputs, center in exact FP64 before casting to float32 so
+                # shifted float64 arrays (e.g. +1e10 + noise) suffer zero precision loss!
+                if out_dtype == np.float64:
+                    mu64_in = np.mean(X_val, axis=0, dtype=np.float64)
+                    x32 = np.ascontiguousarray(X_val - mu64_in, dtype=np.float32)
+                    if not np.all(np.isfinite(x32)):
+                        raise ValueError("Input X exceeds float32 finite range after centering.")
+                else:
+                    mu64_in = None
+                    x32 = np.ascontiguousarray(X_val, dtype=np.float32)
+
                 jm = _CoreJMeans(
                     d=n_features,
                     k=int(self.n_clusters),
@@ -371,14 +339,18 @@ class KMeans(TransformerMixin, ClusterMixin, BaseEstimator):
                     verbose=bool(self.verbose),
                 )
                 c32, _ = jm.train(x32)
-                centers_f64 = c32.astype(np.float64)
+                centers_f64 = c32.astype(np.float64) + (mu64_in if mu64_in is not None else 0.0)
                 stats = dict(jm.stats)
                 stats["device"] = "cpu"
                 n_iter = int(jm.stats.get("epochs", 3))
-                pscs_jm = jm if (out_dtype == np.float32 and jm._pscs_state is not None) else None
+                if out_dtype == np.float32 and jm._pscs_state is not None:
+                    # Drop O(n) training assignments so fitted/pickled estimator stays compact!
+                    jm.assignments = None
+                    pscs_jm = jm
+                else:
+                    pscs_jm = None
             finally:
                 if req_threads is not None:
-                    # Restore default OpenMP thread pool (0 => omp_get_max_threads)
                     _native.set_num_threads(0)
 
         # For small problems or float64 inputs, run 1-2 exact centered FP64 Lloyd steps
@@ -439,18 +411,25 @@ class KMeans(TransformerMixin, ClusterMixin, BaseEstimator):
         """
         check_is_fitted(self, "cluster_centers_")
         X_val = self._validate_inputs(X, reset=False)
-        pscs_jm = getattr(self, "_pscs_jm_", None)
-        if (
-            pscs_jm is not None
-            and X_val.dtype == np.float32
-            and len(X_val) * self.n_clusters >= 65536
-            and self.cluster_centers_.shape == pscs_jm.centroids.shape
-            and np.array_equal(self.cluster_centers_, pscs_jm.centroids)
-        ):
-            _, lbl_i64 = pscs_jm.assign(X_val)
-            return lbl_i64.astype(np.int32)
-        labels, _ = _exact_assign_f64_cpu(X_val, self.cluster_centers_)
-        return labels
+        req_threads = _resolve_n_jobs(self.n_jobs)
+        if req_threads is not None:
+            _native.set_num_threads(req_threads)
+        try:
+            pscs_jm = getattr(self, "_pscs_jm_", None)
+            if (
+                pscs_jm is not None
+                and X_val.dtype == np.float32
+                and len(X_val) * self.n_clusters >= 65536
+                and self.cluster_centers_.shape == pscs_jm.centroids.shape
+                and np.array_equal(self.cluster_centers_, pscs_jm.centroids)
+            ):
+                _, lbl_i64 = pscs_jm.assign(X_val)
+                return lbl_i64.astype(np.int32)
+            labels, _ = _exact_assign_f64_cpu(X_val, self.cluster_centers_, compute_sse=False)
+            return labels
+        finally:
+            if req_threads is not None:
+                _native.set_num_threads(0)
 
     def transform(self, X) -> np.ndarray:
         """Transform X to a cluster-distance space (Euclidean distances).
@@ -486,5 +465,12 @@ class KMeans(TransformerMixin, ClusterMixin, BaseEstimator):
         """
         check_is_fitted(self, "cluster_centers_")
         X_val = self._validate_inputs(X, reset=False)
-        _, sse = _exact_assign_f64_cpu(X_val, self.cluster_centers_)
-        return -float(sse)
+        req_threads = _resolve_n_jobs(self.n_jobs)
+        if req_threads is not None:
+            _native.set_num_threads(req_threads)
+        try:
+            _, sse = _exact_assign_f64_cpu(X_val, self.cluster_centers_)
+            return -float(sse)
+        finally:
+            if req_threads is not None:
+                _native.set_num_threads(0)

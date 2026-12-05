@@ -4960,4 +4960,800 @@ int jm_vnl_ema_epoch(
     return 0;
 }
 
+// ============================================================================
+// Fast OpenMP-Parallel Exact Centered Assignment (FP32 & FP64)
+// Eliminates single-threaded Python/NumPy einsum bottlenecks in KMeans.predict()
+// and fit() final labeling/inertia across all (n, k, d) regimes & dtypes!
+// ============================================================================
+
+int jm_exact_assign_centered_f32(
+    const float* X,
+    int64_t n,
+    int d,
+    const float* C,
+    int32_t k,
+    int32_t* out_labels,
+    double* out_sse  // nullable; when non-null, accumulates exact centered FP64 SSE
+) {
+    if (!X || !C || !out_labels || n <= 0 || d <= 0 || k <= 0) return -1;
+    const int nt = active_threads();
+
+    // Compute exact FP64 mean of centroids to eliminate shifted-data norm cancellation
+    std::vector<double> mu(d, 0.0);
+    for (int32_t j = 0; j < k; ++j) {
+        const float* cr = C + static_cast<int64_t>(j) * d;
+        for (int l = 0; l < d; ++l) mu[l] += static_cast<double>(cr[l]);
+    }
+    const double inv_k = 1.0 / static_cast<double>(k);
+    for (int l = 0; l < d; ++l) mu[l] *= inv_k;
+
+    std::vector<float> Cc(static_cast<size_t>(k) * d);
+    std::vector<float> cn(k);
+    for (int32_t j = 0; j < k; ++j) {
+        const float* cr = C + static_cast<int64_t>(j) * d;
+        float* dst = Cc.data() + static_cast<int64_t>(j) * d;
+        double s = 0.0;
+        for (int l = 0; l < d; ++l) {
+            double v = static_cast<double>(cr[l]) - mu[l];
+            dst[l] = static_cast<float>(v);
+            s += v * v;
+        }
+        cn[j] = static_cast<float>(s);
+    }
+
+    double total_sse = 0.0;
+
+    // Fast L1-resident direct path for small k or low d (zero SGEMM overhead!)
+    if (k <= 32 || d <= 16) {
+        #pragma omp parallel for schedule(static) reduction(+:total_sse) num_threads(nt) if(n * static_cast<int64_t>(k) * d >= 65536LL)
+        for (int64_t i = 0; i < n; ++i) {
+            const float* xr = X + i * d;
+            double best_d = std::numeric_limits<double>::infinity();
+            int32_t best_j = 0;
+            for (int32_t j = 0; j < k; ++j) {
+                const float* cr = C + static_cast<int64_t>(j) * d;
+                double dd = 0.0;
+                for (int l = 0; l < d; ++l) {
+                    double diff = static_cast<double>(xr[l]) - static_cast<double>(cr[l]);
+                    dd += diff * diff;
+                }
+                if (dd < best_d || (dd == best_d && j < best_j)) {
+                    best_d = dd;
+                    best_j = j;
+                }
+            }
+            out_labels[i] = best_j;
+            if (out_sse) total_sse += best_d;
+        }
+        if (out_sse) *out_sse = total_sse;
+        return 0;
+    }
+
+    // OpenMP-tiled exact centered FP32 SGEMM + optional exact FP64 SSE
+    ScopedSingleThreadBlas blas_guard;
+    constexpr int64_t Q_TILE = 64;
+    constexpr int32_t C_TILE = 512;
+    #pragma omp parallel reduction(+:total_sse) num_threads(nt) if(n * static_cast<int64_t>(k) * d >= 131072LL)
+    {
+        std::vector<float> xtile(static_cast<size_t>(Q_TILE) * d);
+        std::vector<float> scores(static_cast<size_t>(Q_TILE) * std::min<int32_t>(k, C_TILE));
+        #pragma omp for schedule(static)
+        for (int64_t i0 = 0; i0 < n; i0 += Q_TILE) {
+            int64_t m = std::min<int64_t>(Q_TILE, n - i0);
+            for (int64_t r = 0; r < m; ++r) {
+                const float* xr = X + (i0 + r) * d;
+                float* dst = xtile.data() + r * d;
+                for (int l = 0; l < d; ++l) {
+                    dst[l] = static_cast<float>(static_cast<double>(xr[l]) - mu[l]);
+                }
+            }
+            float b1[Q_TILE];
+            int32_t l1[Q_TILE];
+            for (int64_t r = 0; r < m; ++r) {
+                b1[r] = std::numeric_limits<float>::infinity();
+                l1[r] = 0;
+            }
+            for (int32_t c0 = 0; c0 < k; c0 += C_TILE) {
+                int32_t nc = std::min<int32_t>(C_TILE, k - c0);
+                cblas_sgemm(
+                    CblasRowMajor, CblasNoTrans, CblasTrans,
+                    static_cast<int>(m), nc, d,
+                    -2.0f, xtile.data(), d,
+                    Cc.data() + static_cast<int64_t>(c0) * d, d,
+                    0.0f, scores.data(), nc
+                );
+                for (int64_t r = 0; r < m; ++r) {
+                    const float* sr = scores.data() + r * nc;
+                    float rb = b1[r];
+                    int32_t rl = l1[r];
+                    for (int32_t j = 0; j < nc; ++j) {
+                        float sc = cn[c0 + j] + sr[j];
+                        int32_t cid = c0 + j;
+                        if (sc < rb || (sc == rb && cid < rl)) {
+                            rb = sc;
+                            rl = cid;
+                        }
+                    }
+                    b1[r] = rb;
+                    l1[r] = rl;
+                }
+            }
+            for (int64_t r = 0; r < m; ++r) {
+                int32_t best_j = l1[r];
+                out_labels[i0 + r] = best_j;
+                if (out_sse) {
+                    const float* xr = X + (i0 + r) * d;
+                    const float* cr = C + static_cast<int64_t>(best_j) * d;
+                    double dd = 0.0;
+                    for (int l = 0; l < d; ++l) {
+                        double diff = static_cast<double>(xr[l]) - static_cast<double>(cr[l]);
+                        dd += diff * diff;
+                    }
+                    total_sse += dd;
+                }
+            }
+        }
+    }
+    if (out_sse) *out_sse = total_sse;
+    return 0;
+}
+
+int jm_exact_assign_centered_f64(
+    const double* X,
+    int64_t n,
+    int d,
+    const double* C,
+    int32_t k,
+    int32_t* out_labels,
+    double* out_sse  // nullable
+) {
+    if (!X || !C || !out_labels || n <= 0 || d <= 0 || k <= 0) return -1;
+    const int nt = active_threads();
+
+    std::vector<double> mu(d, 0.0);
+    for (int32_t j = 0; j < k; ++j) {
+        const double* cr = C + static_cast<int64_t>(j) * d;
+        for (int l = 0; l < d; ++l) mu[l] += cr[l];
+    }
+    const double inv_k = 1.0 / static_cast<double>(k);
+    for (int l = 0; l < d; ++l) mu[l] *= inv_k;
+
+    double total_sse = 0.0;
+
+    if (k <= 32 || d <= 16) {
+        #pragma omp parallel for schedule(static) reduction(+:total_sse) num_threads(nt) if(n * static_cast<int64_t>(k) * d >= 65536LL)
+        for (int64_t i = 0; i < n; ++i) {
+            const double* xr = X + i * d;
+            double best_d = std::numeric_limits<double>::infinity();
+            int32_t best_j = 0;
+            for (int32_t j = 0; j < k; ++j) {
+                const double* cr = C + static_cast<int64_t>(j) * d;
+                double dd = 0.0;
+                for (int l = 0; l < d; ++l) {
+                    double diff = xr[l] - cr[l];
+                    dd += diff * diff;
+                }
+                if (dd < best_d || (dd == best_d && j < best_j)) {
+                    best_d = dd;
+                    best_j = j;
+                }
+            }
+            out_labels[i] = best_j;
+            if (out_sse) total_sse += best_d;
+        }
+        if (out_sse) *out_sse = total_sse;
+        return 0;
+    }
+
+    std::vector<double> Cc(static_cast<size_t>(k) * d);
+    std::vector<double> cn(k);
+    for (int32_t j = 0; j < k; ++j) {
+        const double* cr = C + static_cast<int64_t>(j) * d;
+        double* dst = Cc.data() + static_cast<int64_t>(j) * d;
+        double s = 0.0;
+        for (int l = 0; l < d; ++l) {
+            double v = cr[l] - mu[l];
+            dst[l] = v;
+            s += v * v;
+        }
+        cn[j] = s;
+    }
+
+    ScopedSingleThreadBlas blas_guard;
+    constexpr int64_t Q_TILE = 64;
+    constexpr int32_t C_TILE = 256;
+    #pragma omp parallel reduction(+:total_sse) num_threads(nt) if(n * static_cast<int64_t>(k) * d >= 65536LL)
+    {
+        std::vector<double> xtile(static_cast<size_t>(Q_TILE) * d);
+        std::vector<double> scores(static_cast<size_t>(Q_TILE) * std::min<int32_t>(k, C_TILE));
+        #pragma omp for schedule(static)
+        for (int64_t i0 = 0; i0 < n; i0 += Q_TILE) {
+            int64_t m = std::min<int64_t>(Q_TILE, n - i0);
+            for (int64_t r = 0; r < m; ++r) {
+                const double* xr = X + (i0 + r) * d;
+                double* dst = xtile.data() + r * d;
+                for (int l = 0; l < d; ++l) dst[l] = xr[l] - mu[l];
+            }
+            double b1[Q_TILE];
+            int32_t l1[Q_TILE];
+            for (int64_t r = 0; r < m; ++r) {
+                b1[r] = std::numeric_limits<double>::infinity();
+                l1[r] = 0;
+            }
+            for (int32_t c0 = 0; c0 < k; c0 += C_TILE) {
+                int32_t nc = std::min<int32_t>(C_TILE, k - c0);
+                cblas_dgemm(
+                    CblasRowMajor, CblasNoTrans, CblasTrans,
+                    static_cast<int>(m), nc, d,
+                    -2.0, xtile.data(), d,
+                    Cc.data() + static_cast<int64_t>(c0) * d, d,
+                    0.0, scores.data(), nc
+                );
+                for (int64_t r = 0; r < m; ++r) {
+                    const double* sr = scores.data() + r * nc;
+                    double rb = b1[r];
+                    int32_t rl = l1[r];
+                    for (int32_t j = 0; j < nc; ++j) {
+                        double sc = cn[c0 + j] + sr[j];
+                        int32_t cid = c0 + j;
+                        if (sc < rb || (sc == rb && cid < rl)) {
+                            rb = sc;
+                            rl = cid;
+                        }
+                    }
+                    b1[r] = rb;
+                    l1[r] = rl;
+                }
+            }
+            for (int64_t r = 0; r < m; ++r) {
+                int32_t best_j = l1[r];
+                out_labels[i0 + r] = best_j;
+                if (out_sse) {
+                    const double* xr = X + (i0 + r) * d;
+                    const double* cr = C + static_cast<int64_t>(best_j) * d;
+                    double dd = 0.0;
+                    for (int l = 0; l < d; ++l) {
+                        double diff = xr[l] - cr[l];
+                        dd += diff * diff;
+                    }
+                    total_sse += dd;
+                }
+            }
+        }
+    }
+    if (out_sse) *out_sse = total_sse;
+    return 0;
+}
+
+// ============================================================================
+// Exact-FP32 Low-Dim / Small-k / Extreme-Scale Fast Path (No INT8 Padding!)
+// Runs exact centered FP32 mini-batch EMA + Gain_1D revival or exact Lloyd pass
+// directly in native dimension d (zero 32-pad bloat for 2D/3D/8D, zero INT8
+// quantization error for k <= 64 or quasi-1D 1e8 mixed-scale tabular data!).
+// ============================================================================
+
+static void exact_top2_batch_centered(
+    const float* X,
+    const float* mu,
+    const int64_t* row_ids,  // nullable
+    int64_t m,
+    int d,
+    const float* C,
+    const float* c_norms,
+    int32_t k,
+    int32_t* out_l1,
+    float* out_d1,
+    int32_t* out_l2,
+    float* out_d2
+) {
+    const int nt = active_threads();
+    if (k <= 32 || d <= 16) {
+        #pragma omp parallel for schedule(static) num_threads(nt) if(m * static_cast<int64_t>(k) * d >= 32768LL)
+        for (int64_t bi = 0; bi < m; ++bi) {
+            int64_t qi = row_ids ? row_ids[bi] : bi;
+            const float* xr = X + qi * d;
+            float b1 = std::numeric_limits<float>::infinity();
+            float b2 = std::numeric_limits<float>::infinity();
+            int32_t l1 = 0, l2 = (k > 1) ? 1 : 0;
+            for (int32_t j = 0; j < k; ++j) {
+                float dd = direct_l2_sq_f32(xr, mu, C + static_cast<int64_t>(j) * d, d);
+                if (dd < b1 || (dd == b1 && j < l1)) {
+                    b2 = b1; l2 = l1;
+                    b1 = dd; l1 = j;
+                } else if (dd < b2 || (dd == b2 && j < l2)) {
+                    b2 = dd; l2 = j;
+                }
+            }
+            if (k >= 2 && l1 == l2) l2 = (l1 == 0) ? 1 : 0;
+            out_l1[bi] = l1;
+            out_d1[bi] = b1;
+            if (out_l2) out_l2[bi] = l2;
+            if (out_d2) out_d2[bi] = b2;
+        }
+        return;
+    }
+
+    ScopedSingleThreadBlas blas_guard;
+    constexpr int64_t Q_TILE = 64;
+    constexpr int32_t C_TILE = 512;
+    #pragma omp parallel num_threads(nt) if(m * static_cast<int64_t>(k) * d >= 65536LL)
+    {
+        std::vector<float> xtile(static_cast<size_t>(Q_TILE) * d);
+        std::vector<float> scores(static_cast<size_t>(Q_TILE) * std::min<int32_t>(k, C_TILE));
+        #pragma omp for schedule(static)
+        for (int64_t bi0 = 0; bi0 < m; bi0 += Q_TILE) {
+            int64_t qm = std::min<int64_t>(Q_TILE, m - bi0);
+            float xn_loc[Q_TILE];
+            for (int64_t r = 0; r < qm; ++r) {
+                int64_t qi = row_ids ? row_ids[bi0 + r] : (bi0 + r);
+                const float* xr = X + qi * d;
+                float* dst = xtile.data() + r * d;
+                double s = 0.0;
+                if (mu) {
+                    for (int l = 0; l < d; ++l) {
+                        double v = static_cast<double>(xr[l]) - static_cast<double>(mu[l]);
+                        dst[l] = static_cast<float>(v);
+                        s += v * v;
+                    }
+                } else {
+                    for (int l = 0; l < d; ++l) {
+                        float v = xr[l];
+                        dst[l] = v;
+                        s += static_cast<double>(v) * static_cast<double>(v);
+                    }
+                }
+                xn_loc[r] = static_cast<float>(s);
+            }
+            float b1[Q_TILE], b2[Q_TILE];
+            int32_t l1[Q_TILE], l2[Q_TILE];
+            for (int64_t r = 0; r < qm; ++r) {
+                b1[r] = b2[r] = std::numeric_limits<float>::infinity();
+                l1[r] = 0;
+                l2[r] = (k > 1) ? 1 : 0;
+            }
+            for (int32_t c0 = 0; c0 < k; c0 += C_TILE) {
+                int32_t nc = std::min<int32_t>(C_TILE, k - c0);
+                cblas_sgemm(
+                    CblasRowMajor, CblasNoTrans, CblasTrans,
+                    static_cast<int>(qm), nc, d,
+                    -2.0f, xtile.data(), d,
+                    C + static_cast<int64_t>(c0) * d, d,
+                    0.0f, scores.data(), nc
+                );
+                for (int64_t r = 0; r < qm; ++r) {
+                    const float* sr = scores.data() + r * nc;
+                    float rb1 = b1[r], rb2 = b2[r];
+                    int32_t rl1 = l1[r], rl2 = l2[r];
+                    for (int32_t j = 0; j < nc; ++j) {
+                        float sc = c_norms[c0 + j] + sr[j];
+                        int32_t cid = c0 + j;
+                        if (sc < rb1 || (sc == rb1 && cid < rl1)) {
+                            rb2 = rb1; rl2 = rl1;
+                            rb1 = sc; rl1 = cid;
+                        } else if (sc < rb2 || (sc == rb2 && cid < rl2)) {
+                            rb2 = sc; rl2 = cid;
+                        }
+                    }
+                    b1[r] = rb1; l1[r] = rl1;
+                    b2[r] = rb2; l2[r] = rl2;
+                }
+            }
+            for (int64_t r = 0; r < qm; ++r) {
+                if (k >= 2 && l1[r] == l2[r]) l2[r] = (l1[r] == 0) ? 1 : 0;
+                float dd1 = xn_loc[r] + b1[r];
+                dd1 = (dd1 > 0.0f && std::isfinite(dd1)) ? dd1 : 0.0f;
+                out_l1[bi0 + r] = l1[r];
+                out_d1[bi0 + r] = dd1;
+                if (out_l2) out_l2[bi0 + r] = l2[r];
+                if (out_d2) {
+                    float margin = b2[r] - b1[r];
+                    out_d2[bi0 + r] = dd1 + ((margin > 0.0f && std::isfinite(margin)) ? margin : 0.0f);
+                }
+            }
+        }
+    }
+}
+
+int jm_exact_fp32_ema_epoch(
+    const float* X,
+    const float* mu,
+    int64_t n,
+    int d,
+    const int64_t* order,
+    int64_t rows,
+    int64_t B,
+    float* centroids,
+    float* usage,
+    double* rem_cost,
+    float* U,
+    float* axes,
+    double* split_stats,
+    uint8_t* visited,
+    int32_t k,
+    int do_revival,
+    int check_every,
+    double gain_margin,
+    int64_t min_revival_points,
+    int64_t* io_points_seen,
+    double alpha0,
+    int32_t start_step,
+    int32_t total_steps,
+    int32_t* out_end_step,
+    int32_t* out_n_splits,
+    int64_t* out_fp32_macs
+) {
+    if (!X || !order || !centroids || !usage || n <= 0 || d <= 0 || rows <= 0 || B <= 0 || k <= 0) return -1;
+    const int nt = active_threads();
+    int32_t step = start_step;
+    int32_t n_splits = 0;
+    int64_t fp32_macs = 0;
+    int64_t points_seen = io_points_seen ? *io_points_seen : 0;
+
+    std::vector<float> c_norms(k);
+    std::vector<int32_t> bl1(B), bl2(B);
+    std::vector<float> bd1(B), bd2(B);
+    std::vector<float> b_sums(static_cast<size_t>(k) * d);
+    std::vector<float> b_counts(k);
+    std::vector<double> b_rem(k);
+    std::vector<float> b_U(static_cast<size_t>(k) * d);
+    std::vector<double> b_npos(k), b_spos(k), b_nneg(k), b_sneg(k), b_zsum(k);
+    std::vector<int32_t> modal_l2(k, -1);
+
+    for (int64_t start = 0; start < rows; start += B) {
+        int64_t m = std::min<int64_t>(B, rows - start);
+        const int64_t* rids = order + start;
+        for (int32_t j = 0; j < k; ++j) {
+            const float* cj = centroids + static_cast<int64_t>(j) * d;
+            double s = 0.0;
+            for (int l = 0; l < d; ++l) s += static_cast<double>(cj[l]) * static_cast<double>(cj[l]);
+            c_norms[j] = static_cast<float>(s);
+        }
+
+        exact_top2_batch_centered(
+            X, mu, rids, m, d, centroids, c_norms.data(), k,
+            bl1.data(), bd1.data(), bl2.data(), bd2.data()
+        );
+        fp32_macs += m * static_cast<int64_t>(k) * d;
+
+        std::vector<int32_t> cnt(k, 0);
+        for (int64_t bi = 0; bi < m; ++bi) {
+            int32_t c = bl1[bi];
+            if (c >= 0 && c < k) cnt[c]++;
+        }
+        std::vector<int32_t> off(k + 1, 0);
+        for (int32_t c = 0; c < k; ++c) off[c + 1] = off[c] + cnt[c];
+        std::vector<int32_t> ord(off[k]);
+        std::vector<int32_t> cur = off;
+        for (int64_t bi = 0; bi < m; ++bi) {
+            int32_t c = bl1[bi];
+            if (c >= 0 && c < k) ord[cur[c]++] = static_cast<int32_t>(bi);
+        }
+
+        #pragma omp parallel for schedule(dynamic, 4) num_threads(nt) if(m >= 2048)
+        for (int32_t c = 0; c < k; ++c) {
+            int32_t s = off[c], e = off[c + 1];
+            b_counts[c] = static_cast<float>(e - s);
+            if (s == e) {
+                if (do_revival) {
+                    b_rem[c] = 0.0;
+                    b_npos[c] = b_spos[c] = b_nneg[c] = b_sneg[c] = b_zsum[c] = 0.0;
+                }
+                continue;
+            }
+            if (visited) visited[c] = 1;
+            float* sdst = b_sums.data() + static_cast<int64_t>(c) * d;
+            std::memset(sdst, 0, static_cast<size_t>(d) * sizeof(float));
+
+            if (!do_revival) {
+                for (int32_t p = s; p < e; ++p) {
+                    const float* xr = X + rids[ord[p]] * d;
+                    if (mu) {
+                        for (int l = 0; l < d; ++l) sdst[l] += xr[l] - mu[l];
+                    } else {
+                        for (int l = 0; l < d; ++l) sdst[l] += xr[l];
+                    }
+                }
+            } else {
+                const float* cc = centroids + static_cast<int64_t>(c) * d;
+                const float* ax = axes + static_cast<int64_t>(c) * d;
+                float* udst = b_U.data() + static_cast<int64_t>(c) * d;
+                std::memset(udst, 0, static_cast<size_t>(d) * sizeof(float));
+                double z_pivot = split_stats[static_cast<size_t>(c) * 5 + 4];
+                double rem = 0.0, npos = 0.0, spos = 0.0, nneg = 0.0, sneg = 0.0, zsum = 0.0;
+                int32_t maj_l2 = -1, maj_cnt = 0;
+                for (int32_t p = s; p < e; ++p) {
+                    int32_t bi = ord[p];
+                    const float* xr = X + rids[bi] * d;
+                    double diff = static_cast<double>(bd2[bi]) - static_cast<double>(bd1[bi]);
+                    if (diff > 0.0) rem += diff;
+                    int32_t sec = bl2[bi];
+                    if (maj_cnt == 0) { maj_l2 = sec; maj_cnt = 1; }
+                    else if (sec == maj_l2) maj_cnt++;
+                    else maj_cnt--;
+                    double proj = 0.0;
+                    if (mu) {
+                        for (int l = 0; l < d; ++l) {
+                            float xc = xr[l] - mu[l];
+                            sdst[l] += xc;
+                            proj += static_cast<double>(xc - cc[l]) * static_cast<double>(ax[l]);
+                        }
+                        float pf = static_cast<float>(proj);
+                        for (int l = 0; l < d; ++l) udst[l] += pf * ((xr[l] - mu[l]) - cc[l]);
+                    } else {
+                        for (int l = 0; l < d; ++l) {
+                            float xc = xr[l];
+                            sdst[l] += xc;
+                            proj += static_cast<double>(xc - cc[l]) * static_cast<double>(ax[l]);
+                        }
+                        float pf = static_cast<float>(proj);
+                        for (int l = 0; l < d; ++l) udst[l] += pf * (xr[l] - cc[l]);
+                    }
+                    zsum += proj;
+                    if (proj > z_pivot) { npos += 1.0; spos += proj; }
+                    else { nneg += 1.0; sneg += proj; }
+                }
+                b_rem[c] = rem;
+                b_npos[c] = npos; b_spos[c] = spos;
+                b_nneg[c] = nneg; b_sneg[c] = sneg;
+                b_zsum[c] = zsum;
+                if (maj_l2 >= 0) modal_l2[c] = maj_l2;
+            }
+        }
+
+        double frac = std::min<double>(static_cast<double>(step), static_cast<double>(total_steps))
+                      / static_cast<double>(std::max<int32_t>(1, total_steps));
+        double cosv = 0.5 * (1.0 + std::cos(3.14159265358979323846 * frac));
+        double alpha = std::min(1.0, std::max(1e-6, alpha0 * (0.1 + 0.9 * cosv)));
+        double decay = 1.0 - alpha;
+        float f_alpha = static_cast<float>(alpha);
+        float f_decay = static_cast<float>(decay);
+
+        for (int32_t j = 0; j < k; ++j) {
+            float cnt_j = b_counts[j];
+            if (do_revival) {
+                rem_cost[j] = decay * rem_cost[j] + alpha * b_rem[j];
+                double* ss = split_stats + static_cast<size_t>(j) * 5;
+                ss[0] = decay * ss[0] + alpha * b_npos[j];
+                ss[1] = decay * ss[1] + alpha * b_spos[j];
+                ss[2] = decay * ss[2] + alpha * b_nneg[j];
+                ss[3] = decay * ss[3] + alpha * b_sneg[j];
+                if (cnt_j > 0.0f) ss[4] = decay * ss[4] + alpha * (b_zsum[j] / static_cast<double>(cnt_j));
+                float* Uj = U + static_cast<int64_t>(j) * d;
+                if (cnt_j > 0.0f) {
+                    const float* bUj = b_U.data() + static_cast<int64_t>(j) * d;
+                    double un = 0.0;
+                    for (int l = 0; l < d; ++l) {
+                        float v = f_decay * Uj[l] + f_alpha * bUj[l];
+                        Uj[l] = v;
+                        un += static_cast<double>(v) * static_cast<double>(v);
+                    }
+                    if (un > 1e-24) {
+                        float inv = static_cast<float>(1.0 / std::sqrt(un));
+                        float* axj = axes + static_cast<int64_t>(j) * d;
+                        for (int l = 0; l < d; ++l) axj[l] = Uj[l] * inv;
+                    }
+                } else {
+                    for (int l = 0; l < d; ++l) Uj[l] *= f_decay;
+                }
+            }
+            usage[j] *= f_decay;
+            if (cnt_j > 0.0f) {
+                float* cj = centroids + static_cast<int64_t>(j) * d;
+                const float* sj = b_sums.data() + static_cast<int64_t>(j) * d;
+                float inv_c = 1.0f / cnt_j;
+                float mass = usage[j] + f_alpha * cnt_j;
+                float w = (f_alpha * cnt_j) / mass;
+                for (int l = 0; l < d; ++l) cj[l] += w * (sj[l] * inv_c - cj[l]);
+                usage[j] = mass;
+            }
+        }
+
+        points_seen += m;
+        step += 1;
+
+        if (do_revival && (step % check_every == 0) && (step < total_steps)) {
+            const bool allow_empty_kill = (points_seen >= min_revival_points);
+            std::vector<double> vis_rem;
+            vis_rem.reserve(k);
+            for (int32_t j = 0; j < k; ++j) if (visited[j]) vis_rem.push_back(rem_cost[j]);
+            double med_r = 0.0;
+            if (!vis_rem.empty()) {
+                size_t mid = vis_rem.size() / 2;
+                std::nth_element(vis_rem.begin(), vis_rem.begin() + mid, vis_rem.end());
+                med_r = vis_rem[mid];
+            }
+            std::vector<double> gain(k, 0.0), mu_pos(k, 0.0), mu_neg(k, 0.0);
+            for (int32_t j = 0; j < k; ++j) {
+                if (usage[j] <= 1e-6f || !visited[j]) continue;
+                const double* ss = split_stats + static_cast<size_t>(j) * 5;
+                double np = ss[0], sp = ss[1], nn = ss[2], sn = ss[3];
+                const float* Uj = U + static_cast<int64_t>(j) * d;
+                double un2 = 0.0;
+                for (int l = 0; l < d; ++l) un2 += static_cast<double>(Uj[l]) * static_cast<double>(Uj[l]);
+                double un = std::sqrt(un2);
+                double g_oja = (2.0 / 3.14159265358979323846) * un;
+                if (np > 1e-6 && nn > 1e-6) {
+                    double mp = sp / np, mn = sn / nn, ntot = np + nn, zbar = (sp + sn) / ntot;
+                    double g_1d = (np * nn / ntot) * (mp - mn) * (mp - mn);
+                    double g_use = std::max(g_1d, g_oja);
+                    if (std::isfinite(g_use) && g_use > 0.0) {
+                        gain[j] = g_use;
+                        if (std::fabs(mp - mn) > 1e-5) { mu_pos[j] = mp - zbar; mu_neg[j] = mn - zbar; }
+                        else { double sp_v = std::sqrt(2.0 * un / (3.14159265358979323846 * usage[j])); mu_pos[j] = sp_v; mu_neg[j] = -sp_v; }
+                    }
+                } else if (std::isfinite(g_oja) && g_oja > 0.0) {
+                    double sp_v = std::sqrt(2.0 * un / (3.14159265358979323846 * usage[j]));
+                    gain[j] = g_oja; mu_pos[j] = sp_v; mu_neg[j] = -sp_v;
+                }
+            }
+            std::vector<int32_t> cands;
+            for (int32_t j = 0; j < k; ++j) {
+                bool is_dead = (!visited[j]) || (usage[j] <= 1e-5f) || (rem_cost[j] <= 0.0);
+                if (is_dead && allow_empty_kill) cands.push_back(j);
+                else if (!is_dead && visited[j] && med_r > 0.0 && rem_cost[j] < 0.3 * med_r) cands.push_back(j);
+            }
+            if (!cands.empty()) {
+                std::stable_sort(cands.begin(), cands.end(), [&](int32_t a, int32_t b) {
+                    bool da = (!visited[a]) || (usage[a] <= 1e-5f) || (rem_cost[a] <= 0.0);
+                    bool db = (!visited[b]) || (usage[b] <= 1e-5f) || (rem_cost[b] <= 0.0);
+                    if (da != db) return da > db;
+                    return rem_cost[a] < rem_cost[b];
+                });
+                std::vector<int32_t> donors;
+                for (int32_t j = 0; j < k; ++j) if (gain[j] > 0.0) donors.push_back(j);
+                std::stable_sort(donors.begin(), donors.end(), [&](int32_t a, int32_t b) { return gain[a] > gain[b]; });
+                std::vector<uint8_t> is_removed(k, 0), is_protected(k, 0), is_donor(k, 0);
+                size_t ci = 0, di = 0;
+                int32_t max_step_splits = std::max<int32_t>(8, k / 2);
+                int32_t step_splits = 0;
+                while (ci < cands.size() && di < donors.size() && step_splits < max_step_splits) {
+                    int32_t dst = cands[ci];
+                    if (is_removed[dst] || is_protected[dst]) { ++ci; continue; }
+                    int32_t src = donors[di];
+                    if (is_removed[src] || is_donor[src]) { ++di; continue; }
+                    if (src == dst) { ++ci; continue; }
+                    bool dst_dead = (!visited[dst]) || (usage[dst] <= 1e-5f) || (rem_cost[dst] <= 0.0);
+                    if (!dst_dead && gain[src] <= gain_margin * rem_cost[dst]) break;
+                    int32_t nb_d = modal_l2[dst];
+                    if (nb_d >= 0 && nb_d < k && is_removed[nb_d]) { ++ci; continue; }
+                    const float* ax = axes + static_cast<int64_t>(src) * d;
+                    float* c_src = centroids + static_cast<int64_t>(src) * d;
+                    float* c_dst = centroids + static_cast<int64_t>(dst) * d;
+                    double mp = mu_pos[src], mn = mu_neg[src];
+                    if (std::fabs(mp - mn) < 1e-7) { mp = 1e-4; mn = -1e-4; }
+                    for (int l = 0; l < d; ++l) {
+                        double base = static_cast<double>(c_src[l]);
+                        double a = static_cast<double>(ax[l]);
+                        c_src[l] = static_cast<float>(base + mn * a);
+                        c_dst[l] = static_cast<float>(base + mp * a);
+                    }
+                    usage[src] *= 0.5f; usage[dst] = usage[src];
+                    rem_cost[src] *= 0.5; rem_cost[dst] = rem_cost[src];
+                    visited[dst] = 1;
+                    float* Us = U + static_cast<int64_t>(src) * d;
+                    float* Ud = U + static_cast<int64_t>(dst) * d;
+                    for (int l = 0; l < d; ++l) { float v = Us[l] * 0.5f; Us[l] = v; Ud[l] = v; }
+                    std::memcpy(axes + static_cast<int64_t>(dst) * d, ax, static_cast<size_t>(d) * sizeof(float));
+                    double* ss_s = split_stats + static_cast<size_t>(src) * 5;
+                    double* ss_d = split_stats + static_cast<size_t>(dst) * 5;
+                    for (int q = 0; q < 5; ++q) { ss_s[q] = 0.0; ss_d[q] = 0.0; }
+                    is_removed[dst] = 1; is_donor[src] = 1; is_protected[src] = 1;
+                    if (nb_d >= 0 && nb_d < k) is_protected[nb_d] = 1;
+                    modal_l2[dst] = src;
+                    ++step_splits; ++n_splits; ++ci; ++di;
+                }
+            }
+        }
+    }
+
+    if (io_points_seen) *io_points_seen = points_seen;
+    if (out_end_step) *out_end_step = step;
+    if (out_n_splits) *out_n_splits = n_splits;
+    if (out_fp32_macs) *out_fp32_macs = fp32_macs;
+    return 0;
+}
+
+int jm_exact_fp32_lloyd_pass(
+    const float* X,
+    const float* mu,
+    int64_t n,
+    int d,
+    float* centroids,
+    int32_t k,
+    int64_t* out_labels,   // nullable
+    int64_t* out_counts,   // nullable
+    int64_t* out_fp32_macs // nullable
+) {
+    if (!X || !centroids || n <= 0 || d <= 0 || k <= 0) return -1;
+    const int nt = active_threads();
+    std::vector<float> c_norms(k);
+    for (int32_t j = 0; j < k; ++j) {
+        const float* cj = centroids + static_cast<int64_t>(j) * d;
+        double s = 0.0;
+        for (int l = 0; l < d; ++l) s += static_cast<double>(cj[l]) * static_cast<double>(cj[l]);
+        c_norms[j] = static_cast<float>(s);
+    }
+
+    std::vector<int32_t> l1(n);
+    std::vector<float> d1(n);
+    exact_top2_batch_centered(X, mu, nullptr, n, d, centroids, c_norms.data(), k, l1.data(), d1.data(), nullptr, nullptr);
+
+    std::vector<double> sums(static_cast<size_t>(k) * d, 0.0);
+    std::vector<int64_t> counts(k, 0);
+
+    // Parallel per-thread reduction for small k, counting-sort for larger k
+    if (k <= 256) {
+        std::vector<double> t_sums(static_cast<size_t>(nt) * k * d, 0.0);
+        std::vector<int64_t> t_cnts(static_cast<size_t>(nt) * k, 0);
+        #pragma omp parallel num_threads(nt) if(n >= 4096)
+        {
+            int tid = omp_get_thread_num();
+            double* ls = t_sums.data() + static_cast<size_t>(tid) * k * d;
+            int64_t* lc = t_cnts.data() + static_cast<size_t>(tid) * k;
+            #pragma omp for schedule(static)
+            for (int64_t i = 0; i < n; ++i) {
+                int32_t c = l1[i];
+                if (out_labels) out_labels[i] = static_cast<int64_t>(c);
+                lc[c] += 1;
+                const float* xr = X + i * d;
+                double* dst = ls + static_cast<int64_t>(c) * d;
+                if (mu) {
+                    for (int l = 0; l < d; ++l) dst[l] += static_cast<double>(xr[l]) - static_cast<double>(mu[l]);
+                } else {
+                    for (int l = 0; l < d; ++l) dst[l] += static_cast<double>(xr[l]);
+                }
+            }
+        }
+        for (int t = 0; t < nt; ++t) {
+            const double* ls = t_sums.data() + static_cast<size_t>(t) * k * d;
+            const int64_t* lc = t_cnts.data() + static_cast<size_t>(t) * k;
+            for (int32_t c = 0; c < k; ++c) {
+                counts[c] += lc[c];
+                double* dst = sums.data() + static_cast<int64_t>(c) * d;
+                const double* src = ls + static_cast<int64_t>(c) * d;
+                for (int l = 0; l < d; ++l) dst[l] += src[l];
+            }
+        }
+    } else {
+        std::vector<int32_t> cnt(k, 0);
+        for (int64_t i = 0; i < n; ++i) {
+            int32_t c = l1[i];
+            if (out_labels) out_labels[i] = static_cast<int64_t>(c);
+            cnt[c]++;
+        }
+        std::vector<int32_t> off(k + 1, 0);
+        for (int32_t c = 0; c < k; ++c) off[c + 1] = off[c] + cnt[c];
+        std::vector<int32_t> ord(n);
+        std::vector<int32_t> cur = off;
+        for (int64_t i = 0; i < n; ++i) ord[cur[l1[i]]++] = static_cast<int32_t>(i);
+        #pragma omp parallel for schedule(dynamic, 16) num_threads(nt)
+        for (int32_t c = 0; c < k; ++c) {
+            int32_t s = off[c], e = off[c + 1];
+            counts[c] = static_cast<int64_t>(e - s);
+            if (s == e) continue;
+            double* dst = sums.data() + static_cast<int64_t>(c) * d;
+            for (int32_t p = s; p < e; ++p) {
+                const float* xr = X + static_cast<int64_t>(ord[p]) * d;
+                if (mu) {
+                    for (int l = 0; l < d; ++l) dst[l] += static_cast<double>(xr[l]) - static_cast<double>(mu[l]);
+                } else {
+                    for (int l = 0; l < d; ++l) dst[l] += static_cast<double>(xr[l]);
+                }
+            }
+        }
+    }
+
+    for (int32_t c = 0; c < k; ++c) {
+        if (counts[c] > 0) {
+            double inv = 1.0 / static_cast<double>(counts[c]);
+            float* cj = centroids + static_cast<int64_t>(c) * d;
+            const double* sc = sums.data() + static_cast<int64_t>(c) * d;
+            for (int l = 0; l < d; ++l) cj[l] = static_cast<float>(sc[l] * inv);
+        }
+        if (out_counts) out_counts[c] = counts[c];
+    }
+    if (out_fp32_macs) *out_fp32_macs = n * static_cast<int64_t>(k) * d;
+    return 0;
+}
+
 }  // extern "C"

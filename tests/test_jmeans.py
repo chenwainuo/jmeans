@@ -321,6 +321,42 @@ def test_v3_block32_pscs_vnl_and_balanced_ivf():
     assert mse_after <= mse_before * 1.0001
 
 
+def test_corner_cases_low_dim_mixed_scale_and_centered_assign():
+    rng = np.random.default_rng(77)
+
+    # 1. Exact centered FP32/FP64 assignment parity on shifted +1e4 data
+    x32 = (rng.standard_normal((1200, 32)) * 0.05 + 1e4).astype(np.float32)
+    c32 = (rng.standard_normal((48, 32)) * 0.05 + 1e4).astype(np.float32)
+    l_c, sse_c = _native.exact_assign_centered(x32, c32, compute_sse=True)
+    ref = exact_mse_and_stats(x32, c32)
+    assert abs(sse_c / len(x32) - ref["mse"]) / max(ref["mse"], 1e-12) < 1e-5
+
+    x64 = rng.standard_normal((600, 40)) * 0.05 + 1e6
+    c64 = rng.standard_normal((40, 40)) * 0.05 + 1e6
+    l64, sse64 = _native.exact_assign_centered(x64, c64, compute_sse=True)
+    diff = x64[:, None, :] - c64[None, :, :]
+    d2_ref = np.sum(diff * diff, axis=2)
+    assert np.array_equal(l64, np.argmin(d2_ref, axis=1).astype(np.int32))
+    assert abs(sse64 - float(np.sum(d2_ref.min(axis=1)))) / max(sse64, 1e-12) < 1e-11
+
+    # 2. Low-dim 2D exact-FP32 path (no INT8 padding, zero dead clusters)
+    x2d = rng.standard_normal((5000, 2)).astype(np.float32)
+    jm2 = JMeans(2, 32, effort="balanced", seed=42, n_threads=4)
+    c2d, _ = jm2.train(x2d)
+    assert jm2.stats["use_exact_fp32_path"] is True
+    assert exact_mse_and_stats(x2d, c2d)["dead_zero"] == 0
+
+    # 3. 1e8 mixed feature scale (eff_dim < 3.0) stays accurate via exact-FP32 path
+    x_mix = rng.standard_normal((6000, 64)).astype(np.float32)
+    x_mix[:, 0] *= 1e4
+    x_mix[:, 1] *= 1e-4
+    jm_mix = JMeans(64, 128, effort="balanced", seed=42, n_threads=4)
+    c_mix, _ = jm_mix.train(x_mix)
+    assert jm_mix.stats["use_exact_fp32_path"] is True
+    assert jm_mix.stats["eff_dim"] < 3.0
+    assert exact_mse_and_stats(x_mix, c_mix)["dead_zero"] == 0
+
+
 if __name__ == "__main__":
     tests = [
         test_exact_assign_and_f64_eval_on_shifted_data,
@@ -328,6 +364,7 @@ if __name__ == "__main__":
         test_jmeans_edge_cases_determinism_and_nan_safety,
         test_jmeans_spectral_ivf_and_adversarial_llm,
         test_v3_block32_pscs_vnl_and_balanced_ivf,
+        test_corner_cases_low_dim_mixed_scale_and_centered_assign,
     ]
     for fn in tests:
         fn()

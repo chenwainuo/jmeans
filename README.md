@@ -1,6 +1,6 @@
 # `jmeans`
 
-[![Version](https://img.shields.io/badge/version-0.3.0-blue.svg)](https://github.com/chenwainuo/jmeans)
+[![Version](https://img.shields.io/badge/version-0.3.1-blue.svg)](https://github.com/chenwainuo/jmeans)
 [![Interactive Paper](https://img.shields.io/badge/paper-Interactive_Playground_%26_Report-059669.svg)](https://chenwainuo.github.io/jmeans/)
 [![Python](https://img.shields.io/badge/python-3.9%2B-3776AB.svg)](https://github.com/chenwainuo/jmeans)
 [![scikit-learn](https://img.shields.io/badge/sklearn_check__estimator-51%2F51_passed-F7931E.svg)](tests/test_sklearn_dropin.py)
@@ -8,7 +8,7 @@
 [![CUDA](https://img.shields.io/badge/GPU-CUDA_%2B_Triton_(optional)-76B900.svg)](benchmarks/gpu_results.json)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-**`jmeans` (`v0.3.0`) is an open-source, 1-line drop-in replacement for `sklearn.cluster.KMeans` powered by the `j-means v3` algorithmic engine.**
+**`jmeans` (`v0.3.1`) is an open-source, 1-line drop-in replacement for `sklearn.cluster.KMeans` powered by the `j-means v3` algorithmic engine (building directly on Meta FAIR's `e-means`).**
 
 > **Interactive Research Paper & Live Browser Playground:** [**https://chenwainuo.github.io/jmeans/**](https://chenwainuo.github.io/jmeans/) — try `Lloyd k-means` vs. `e-means` vs. `j-means v3` live in your browser, explore the algorithm, and print/save as PDF.
 
@@ -17,8 +17,8 @@
 - **30×–101× faster than `sklearn.cluster.KMeans` on CPU** (`29.9×–101.1×` measured) and **6×–18× faster than `MiniBatchKMeans`** (`6.2×–17.7×` measured) with **zero dead clusters** (`dead = 0`).
 - **True 1-line `scikit-learn` drop-in**: `from jmeans import KMeans` — passes **all 51 strict `sklearn.utils.estimator_checks.check_estimator` checks** (`Pipeline`, `GridSearchCV`, `clone`, `pickle`, `float32`/`float64`, `transform`, `score`, `n_jobs`).
 - **Algorithmic $O(nkd) \to O(nMd)$ breakthrough (`j-means v3`)**: **9.1×–24.1× faster** than same-engine C++ `e-means-v2@5` (Flat), **7.3×–14.8× faster** than C++ `e-means-v2-ivf@5`, and **2.5×–4.2× faster** than `j-means v2` at `effort="balanced"`, while cutting **hardware-independent raw MACs by 9.5×–55.1×** (up to **93.6×** in `fast` mode) with **zero dead clusters across all 8 datasets**.
-- **7×–9.4× faster out-of-sample `assign()` / `predict()` at 100.00% exact Recall@1** on high-dimensional embeddings via cached **Pythagorean & Cauchy–Schwarz Spectral Cascading (`PSCS`)**.
-- **Optional CUDA GPU backend** (`device="cuda"` or `"auto"`): **1.3×–2.4× faster** than official Meta `TorchEmeans@5 (FP16)` on Tesla T4 (and **4.1×–7.2× faster** than `FP32-in`), while remaining immune to shifted narrow-cone collapse (`-21.7%` test MSE vs Meta FP16; Meta `FP32-in` collapses to `1014/1024` dead clusters) and `35×` outlier channels.
+- **7×–9.4× faster out-of-sample `assign()` / `predict()` at 99.9%+ Recall@1** (`100.00%` measured on 5K held-out `GIST-500K` and `LLM-Outlier` splits) on high-dimensional `float32` embeddings via cached **Pythagorean & Cauchy–Schwarz Spectral Cascading (`PSCS`)** (exact within the top-$M$ Stage-1 shortlist; exact FP64 for `float64` / `d < 256`).
+- **Optional CUDA GPU backend** (`device="cuda"` or `"auto"`, `v2` engine): **1.6×–3.4× faster** than official Meta `TorchEmeans@5 (FP16)` on large real datasets (`GIST-500K`, `SIFT-1M`, `GloVe-1M`) and **3.2×–8.7× faster** than `FP32-in` on Tesla T4, while remaining immune to synthetic shifted narrow-cone collapse (`0.9×–1.3×` runtime, `-21.7%` test MSE vs Meta FP16; Meta `FP32-in` collapses to `1014/1024` dead clusters) and `35×` outlier channels (`0` dead clusters across all CPU runs and `balanced`/`quality` GPU presets).
 
 ```python
 # 1-line drop-in replacement for: from sklearn.cluster import KMeans
@@ -26,7 +26,7 @@ from jmeans import KMeans
 
 km = KMeans(n_clusters=1024, effort="balanced", random_state=42)
 labels = km.fit_predict(X)      # exact int32 labels & exact FP64 inertia_
-preds  = km.predict(X_test)     # accelerated via PSCS (100% exact Recall@1 on high-d)
+preds  = km.predict(X_test)     # accelerated via PSCS (99.9%+ Recall@1 on high-d float32; exact otherwise)
 dists  = km.transform(X_test)   # Euclidean distances (n_samples, n_clusters)
 score  = km.score(X_test)       # negative inertia (exact FP64)
 ```
@@ -102,30 +102,40 @@ Direct comparison of the low-level `JMeans(d, k)` trainer against `j-means v2` (
 
 | Dataset | Method | Time (s) | vs Flat@5 | vs IVF@5 | vs `v2 [bal]` | FP32 / INT8 G-MACs | Raw MAC Cut | Full Train MSE | Held-Out Test MSE | Dead |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **SIFT-1M** (`990K×128, k=16384`) | `e-means-v2@5 (C++ Flat)` | 30.36 | 1.0× | 0.3× | 0.2× | 10,384 / 0 | 1.0× | 37,726.0 | 40,799.7 | 0 |
+| **SIFT-1M** (`990K×128, k=16384`) | `e-means-v2@2 (C++ Flat)` | 10.87 | 2.8× | 0.8× | 0.4× | 4,154 / 0 | 2.5× | 38,218.8 | 41,029.0 | 0 |
+| | `e-means-v2@5 (C++ Flat)` | 30.36 | 1.0× | 0.3× | 0.2× | 10,384 / 0 | 1.0× | 37,726.0 | 40,799.7 | 0 |
+| | `e-means-v2-ivf@2 (C++ FP32)` | 4.50 | 6.7× | 2.0× | 1.1× | 598 / 0 | 17.4× | 38,225.7 | 41,038.7 | 0 |
 | | `e-means-v2-ivf@5 (C++ FP32)` | 9.22 | 3.3× | 1.0× | 0.5× | 1,483 / 0 | 7.0× | 37,733.2 | 40,870.9 | 0 |
 | | `j-means v2 [balanced]` | 4.84 | 6.3× | 1.9× | 1.0× | 10 / 1,239 | 8.3× | 37,830.8 | 40,862.3 | 0 |
 | | **`j-means v3 [fast]`** | **0.90** | **33.8×** | **10.3×** | **5.4×** | 13 / 190 | **51.3×** | 38,318.7 | 41,019.8 | **0** |
 | | **`j-means v3 [balanced]`** | **1.26** | **24.1×** | **7.3×** | **3.8×** | 20 / 363 | **27.1×** | 38,141.6 | 40,984.3 | **0** |
 | | **`j-means v3 [quality]`** | **1.64** | **18.5×** | **5.6×** | **2.9×** | 33 / 522 | **18.7×** | 37,947.3 | 40,907.0 | **0** |
-| **GloVe-1M** (`1M×100, k=16384`) | `e-means-v2@5 (C++ Flat)` | 23.13 | 1.0× | 0.8× | 0.3× | 8,194 / 0 | 1.0× | 19.3911 | 20.6422 | 0 |
+| **GloVe-1M** (`1M×100, k=16384`) | `e-means-v2@2 (C++ Flat)` | 10.91 | 2.1× | 1.7× | 0.7× | 3,278 / 0 | 2.5× | 19.6427 | 20.7864 | 0 |
+| | `e-means-v2@5 (C++ Flat)` | 23.13 | 1.0× | 0.8× | 0.3× | 8,194 / 0 | 1.0× | 19.3911 | 20.6422 | 0 |
+| | `e-means-v2-ivf@2 (C++ FP32)` | 8.42 | 2.7× | 2.2× | 0.9× | 1,079 / 0 | 7.6× | 19.6694 | 20.7993 | 0 |
 | | `e-means-v2-ivf@5 (C++ FP32)` | 18.16 | 1.3× | 1.0× | 0.4× | 2,689 / 0 | 3.0× | 19.4173 | 20.6575 | 0 |
 | | `j-means v2 [balanced]` | 7.23 | 3.2× | 2.5× | 1.0× | 8 / 2,837 | 2.9× | 19.4549 | 20.6620 | 0 |
 | | **`j-means v3 [fast]`** | **1.24** | **18.7×** | **14.7×** | **5.8×** | 12 / 371 | **21.4×** | 19.6845 | 20.7933 | **0** |
 | | **`j-means v3 [balanced]`** | **1.71** | **13.5×** | **10.6×** | **4.2×** | 17 / 850 | **9.5×** | 19.5915 | 20.7418 | **0** |
 | | **`j-means v3 [quality]`** | **2.99** | **7.7×** | **6.1×** | **2.4×** | 30 / 1,615 | **5.0×** | 19.4744 | 20.6842 | **0** |
-| **GIST-500K** (`500K×960, k=4096`) | `e-means-v2@5 (C++ Flat)` | 21.76 | 1.0× | 0.6× | 0.1× | 9,841 / 0 | 1.0× | 1.0206 | 1.0593 | 0 |
+| **GIST-500K** (`500K×960, k=4096`) | `e-means-v2@2 (C++ Flat)` | 9.95 | 2.2× | 1.4× | 0.3× | 3,937 / 0 | 2.5× | 1.0281 | 1.0616 | 0 |
+| | `e-means-v2@5 (C++ Flat)` | 21.76 | 1.0× | 0.6× | 0.1× | 9,841 / 0 | 1.0× | 1.0206 | 1.0593 | 0 |
+| | `e-means-v2-ivf@2 (C++ FP32)` | 6.44 | 3.4× | 2.1× | 0.5× | 666 / 0 | 14.8× | 1.0288 | 1.0624 | 0 |
 | | `e-means-v2-ivf@5 (C++ FP32)` | 13.63 | 1.6× | 1.0× | 0.2× | 1,643 / 0 | 6.0× | 1.0213 | 1.0578 | 0 |
 | | `j-means v2 [balanced]` | 2.94 | 7.4× | 4.6× | 1.0× | 52 / 1,046 | 9.0× | 1.0214 | 1.0575 | 0 |
 | | **`j-means v3 [fast]`** | **0.73** | **29.8×** | **18.7×** | **4.0×** | 67 / 38 | **93.6×** | 1.0268 | **1.0591** | **0** |
 | | **`j-means v3 [balanced]`** | **0.92** | **23.7×** | **14.8×** | **3.2×** | 107 / 71 | **55.1×** | 1.0231 | **1.0581** | **0** |
 | | **`j-means v3 [quality]`** | **1.83** | **11.9×** | **7.4×** | **1.6×** | 162 / 84 | **40.0×** | 1.0224 | **1.0575** | **0** |
-| **LLM-Outlier-100K** (`d=1536, k=2048`) | `e-means-v2@5 (C++ Flat)` | 4.89 | 1.0× | 0.9× | 0.3× | 1,576 / 0 | 1.0× | 292.6900 | 325.5879 | 0 |
+| **LLM-Outlier-100K** *(synthetic, `1536d, k=2048`)* | `e-means-v2@2 (C++ Flat)` | 2.76 | 1.8× | 1.6× | 0.5× | 631 / 0 | 2.5× | 297.4762 | 326.2083 | 0 |
+| | `e-means-v2@5 (C++ Flat)` | 4.89 | 1.0× | 0.9× | 0.3× | 1,576 / 0 | 1.0× | 292.6900 | 325.5879 | 0 |
+| | `e-means-v2-ivf@2 (C++ FP32)` | 2.09 | 2.3× | 2.1× | 0.6× | 109 / 0 | 14.5× | 297.7278 | 326.0338 | 0 |
 | | `e-means-v2-ivf@5 (C++ FP32)` | 4.34 | 1.1× | 1.0× | 0.3× | 260 / 0 | 6.1× | 293.3849 | 326.1794 | 0 |
 | | `j-means v2 [balanced]` | 1.33 | 3.7× | 3.3× | 1.0× | 32 / 140 | 9.2× | 293.9436 | 326.0469 | 0 |
 | | **`j-means v3 [fast]`** | **0.42** | **11.5×** | **10.2×** | **3.1×** | 19 / 20 | **40.2×** | 296.0484 | 326.0021 | **0** |
 | | **`j-means v3 [balanced]`** | **0.54** | **9.1×** | **8.0×** | **2.5×** | 32 / 27 | **26.9×** | 293.9257 | **325.0458** | **0** |
 | | **`j-means v3 [quality]`** | **0.60** | **8.1×** | **7.2×** | **2.2×** | 50 / 27 | **20.7×** | 293.7740 | **325.0376** | **0** |
+
+> **Iso-MSE fairness note:** Comparing at equal-or-lower held-out test MSE, `j-means v3` is **8.6×–12.1× faster** than C++ Flat `e-means@2` (**3.6×–5.0×** vs IVF@2) on `SIFT-1M`, **5.0×–6.4× faster** than Flat `e-means@{2,3}` (**4.9×** vs IVF@2) on `GloVe-1M`, **29.8× faster** than Flat `e-means@5` on `GIST-500K`, and **9.1× faster** than Flat `e-means@5` on synthetic `LLM-Outlier-100K`. On low-$d$ `SIFT-1M`/`GloVe-1M`, 5-epoch exact Flat `e-means@5` still edges out `v3 [quality]` by `0.20%–0.26%` held-out test MSE at 7.7×–18.5× higher runtime.
 
 > **Single-threaded (`T = 1`) algorithmic proof:** On 1 CPU core with zero threading advantage, `j-means v3 [balanced]` runs **6.4× faster** than C++ `e-means-v2@5` (`0.94s` vs `6.06s`, **9.6× fewer raw MACs**) and **2.8× faster** than `j-means v2` (`2.61s`) on `LLM-Outlier-50K (d=1536, k=512)`, and **3.8× faster** than Flat@5 (`0.73s` vs `2.78s`) on `SIFT-100K (k=1024)`.
 >
@@ -137,9 +147,9 @@ Direct comparison of the low-level `JMeans(d, k)` trainer against `j-means v2` (
 
 ### 3. Out-of-Sample Inference (`PSCS` `assign()` / `predict()`)
 
-For high-dimensional inputs (`d >= 256`), `j-means v3` caches the spectral projection basis from training and uses **Pythagorean & Cauchy–Schwarz Spectral Cascading (`PSCS`)** — skipping full-$d$ centroid evaluations whenever the exact lower bound $\|x^{\parallel} - c^{\parallel}\|^2 + (\|x^{\perp}\| - \|c^{\perp}\|)^2 \ge d_{\text{best}}^2$:
+For high-dimensional `float32` inputs (`d >= 256`), `j-means v3` caches the spectral projection basis from training and uses **Pythagorean & Cauchy–Schwarz Spectral Cascading (`PSCS`)** — shortlisting the top-$M$ subspace candidates and skipping full-$d$ centroid evaluations whenever the exact lower bound $\|x^{\parallel} - c^{\parallel}\|^2 + (\|x^{\perp}\| - \|c^{\perp}\|)^2 \ge d_{\text{best}}^2$ (exact within the shortlist; `99.9%+` Recall@1 in general, `100.00%` on both 5,000-query test splits below):
 
-| Dataset (`5,000` held-out queries) | Exact FP32 SGEMM | `j-means v3` `PSCS` | Speedup | Exact Recall@1 | MSE Rel. Error | Cauchy–Schwarz Skip Rate |
+| Dataset (`5,000` held-out queries) | Exact FP32 SGEMM | `j-means v3` `PSCS` | Speedup | Measured Recall@1 | MSE Rel. Error | Cauchy–Schwarz Skip Rate |
 |---|---:|---:|---:|---:|---:|---:|
 | **GIST-500K** (`d=960, k=4096, d₁=64`) | 63.9 ms | **9.1 ms** | **7.0×** | **100.00%** | **0.0000%** | 75.2% |
 | **LLM-Outlier-100K** (`d=1536, k=2048, d₁=32`) | 47.3 ms | **5.0 ms** | **9.4×** | **100.00%** | **0.0000%** | 98.9% |
@@ -194,7 +204,7 @@ Measured on NVIDIA Tesla T4 (`sm_75`, 15.64 GB VRAM, PyTorch `2.14.1+cu130`, CUD
 Think of clustering `1,000,000` vectors into `16,384` groups like **assigning 1 million houses to 16,384 post offices**:
 
 - **Standard `k-means` (`sklearn`)**: On every pass (25–300 passes), checks **every house against every single post office** (`1M × 16,384` = 16 billion checks per pass).
-- **`e-means` (Meta FAIR)**: Updates post offices on the fly in mini-batches and moves unused post offices to crowded neighborhoods, cutting 25–300 passes down to ~5. **Still checks all 16,384 post offices on every pass.**
+- **`e-means` (Meta FAIR)**: Updates post offices on the fly in mini-batches and moves unused post offices to crowded neighborhoods, cutting 25–300 passes down to ~5. **Flat `e-means` still checks all 16,384 post offices per pass (and even IVF `e-means` repeats global IVF search on every epoch).**
 - **`j-means v3`**: Cuts **both** *how many post offices you check* **and** *how expensive each check is*, using 4 straightforward engineering ideas:
 
 ```text
@@ -209,8 +219,8 @@ Input X (n × d)
    ├─► [3. Local Neighbor-Graph Polish (VNL)]  Build each centroid's 32–64 nearest neighbors (~10 ms);
    │        group points contiguously by cluster ID -> exact FP32 BLAS matmul on ONLY local neighbors!
    │
-   └─► [4. Fast Exact predict() (PSCS)]        Check 32–64D sketch first; skip 75%–99% of full-d checks
-                                               whenever the lower bound already loses to current best.
+   └─► [4. Fast Near-Exact predict() (PSCS)]   Check 32–64D sketch first; skip 75%–99% of full-d checks
+                                               within top-M shortlist (99.9%+ Recall@1; exact for d < 256/f64).
 ```
 
 1. **ZIP-Code Routing Instead of Scanning Everything (Hub-Splitting Adaptive-IVF)**
@@ -229,7 +239,7 @@ Input X (n × d)
 
 4. **Skip Full-Width Work on Wide Vectors (`Compact Spectral Warm-Start` + `PSCS` Inference)**
    - For high-dimensional vectors (`d = 784–1536`), `v3` runs the global pass in a compact `32`–`64` dim projection, averages the original full-width points per cluster to jump back to full precision for free, and goes straight into exact `VNL` — **never quantizing or globally scanning all 1,536 dimensions**.
-   - At inference (`predict()` / `assign()`), `v3` scores the tiny 32/64-dim sketch first and uses a simple distance lower bound to **skip 75%–99% of full-width distance checks** while still guaranteeing **100.00% exact nearest centroids** (`7×–9.4×` faster).
+   - At inference (`predict()` / `assign()`), `v3` shortlists the top candidates in that tiny 32/64-dim sketch and uses an exact distance lower bound within the shortlist to **skip 75%–99% of full-width distance checks** at **`99.9%+` Recall@1** (`100.00%` measured on our 5K `GIST-500K` and `LLM-Outlier` splits; `7×–9.4×` faster; `float64` and `d < 256` remain 100% exact).
 
 ![j-means v3 Algorithmic Ablation Ladder](benchmarks/figures/ablation_breakdown.png)
 
@@ -241,9 +251,10 @@ Input X (n × d)
 |---|---|
 | **Core C++17 / OpenMP Engine** | Zero-dependency native C++17 extension ([`jmeans_kernels.cpp`](jmeans/_csrc/jmeans_kernels.cpp)) compiling warning-free (`-Wall -Wextra -Werror`) across 3 automatic SIMD tiers: **`AVX-512 VNNI`** $\to$ **`AVX2`** $\to$ **portable Scalar C++**. |
 | **1-Line `scikit-learn` Drop-In** | Full [`jmeans.KMeans`](jmeans/sklearn_api.py) estimator supporting `fit`, `predict`, `fit_predict`, `transform`, `score`, `Pipeline`, `GridSearchCV`, `clone()`, `pickle`, `float32`/`float64`, and `n_jobs`. Passes **all 51 strict `sklearn` `check_estimator` checks × 4 configs** ([`test_sklearn_dropin.py`](tests/test_sklearn_dropin.py)). |
-| **`v2` $\to$ `v3` Algorithmic Leap** | Added `VNL` ($O(nkd) \to O(nMd)$ local refinement + exact chronological teleport remap), hub-splitting adaptive-margin IVF with work-chunked threading, block-32/64 compact spectral warm-start, and cached `PSCS` exact inference — delivering **2.5×–4.2× speedups over `v2`**, **9×–24× over C++ `e-means-v2@5`**, and **30×–101× over `sklearn.KMeans`** with `dead = 0` on all 8 datasets. |
+| **`v2` $\to$ `v3` Algorithmic Leap (`v0.3.1`)** | Added `VNL` ($O(nkd) \to O(nMd)$ local refinement + exact chronological teleport remap), hub-splitting adaptive-margin IVF with work-chunked threading, block-32/64 compact spectral warm-start, cached `PSCS` (`99.9%+` Recall@1) inference, OpenMP C++ centered `float32`/`float64` `predict()`, and an automatic zero-padding exact-FP32 fast path for low-$d$ (`d < 24`), small-$k$ (`k <= 64`), and `1e8` mixed-scale tabular inputs (`eff_dim < 3.0`) — delivering **30×–101× over `sklearn.KMeans`**, **5×–29.8× iso-MSE over C++ `e-means-v2`**, and `dead = 0` everywhere on CPU. |
+| **Prior Art & Attribution** | Builds directly on Meta FAIR's [`e-means`](https://e-means.github.io/) (Bessa et al. 2026) EMA + scaling laws; extends neighbor-pruned clustering (Wang et al. CVPR 2012; Deng & Zhao ICDE 2018; Yinyang ICML 2015) with cluster-contiguous BLAS `sgemm` + chronological teleport remap, dynamic hub splitting (SPANN, NeurIPS 2021), and randomized Hadamard / orthogonal-residual bounds (FJLT 2006; QuIP#/QuaRot 2024; RaBitQ SIGMOD 2024). *(Distinct from Hansen & Mladenović's 2001 J-Means local-search heuristic.)* |
 | **Optional CUDA GPU Backend** | PyTorch + Triton + cuBLAS Tensor Core engine ([`jmeans_gpu.py`](jmeans/jmeans_gpu.py)) verified on NVIDIA Tesla T4 against official Meta `TorchEmeans` (**1.3×–2.4× faster** than Meta FP16, **4.1×–7.2× faster** than Meta FP32-in, immune to shifted-cone collapse). |
-| **Reproducible Benchmarks, Visuals & CI** | Full 3-seed CPU benchmarks ([`results.json`](benchmarks/results.json)), `sklearn` drop-in suite ([`sklearn_results.json`](benchmarks/sklearn_results.json)), GPU logs ([`gpu_results.json`](benchmarks/gpu_results.json)), two animated GIFs + three figures, installable `v0.3.0` wheel (`uv build`), and green GitHub Actions CI on Python 3.10 & 3.12. |
+| **Reproducible Benchmarks, Visuals & CI** | Full 3-seed CPU benchmarks ([`results.json`](benchmarks/results.json)), `sklearn` drop-in suite ([`sklearn_results.json`](benchmarks/sklearn_results.json)), GPU logs ([`gpu_results.json`](benchmarks/gpu_results.json)), two animated GIFs + three figures, installable `v0.3.1` wheel (`uv build`), 6 adversarial C++/ISA test groups, and green GitHub Actions CI on Python 3.10 & 3.12. |
 
 ---
 
@@ -280,8 +291,8 @@ For direct zero-overhead access to the C++17 / CUDA `j-means v3` engine on conti
 from jmeans import JMeans
 
 jm = JMeans(d=128, k=2048, effort="balanced", seed=42)
-centroids, labels = jm.train(x_f32)            # float32 (k, d), int32 (n,)
-sq_dists, new_labels = jm.assign(x_test_f32)   # float32 (m,),   int32 (m,)
+centroids, labels = jm.train(x_f32)            # float32 (k, d), int64 (n,)
+sq_dists, new_labels = jm.assign(x_test_f32)   # float32 (m,),   int64 (m,)
 ```
 
 ---
