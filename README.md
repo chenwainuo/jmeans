@@ -186,21 +186,61 @@ Measured on NVIDIA Tesla T4 (`sm_75`, 15.64 GB VRAM, PyTorch `2.14.1+cu130`, CUD
 
 ---
 
-## How `j-means v3` Works
+## How `j-means v3` Works (Plain-English SWE Guide)
 
-`j-means v3` builds on `v2`'s **Isometric Hadamard-Centered Quantization (IHCQ)** (FP64 global mean centering + orthonormal signed Walsh–Hadamard transform + dynamic `INT8` VNNI/AVX2) with **three new algorithmic complexity reductions** that slash both raw MACs and wall-clock time:
+Think of clustering `1,000,000` vectors into `16,384` groups like **assigning 1 million houses to 16,384 post offices**:
 
-1. **Voronoi-Neighbor Graph Local Refinement (`VNL`, $O(n \cdot k \cdot d) \to O(n \cdot M \cdot d)$)**:
-   - Global EMA epochs record each point's cluster ID (`4 B/pt`, zero extra FLOPs) with an exact **$O(n)$ chronological teleport remap** across mid-epoch cluster revivals so no point ever inherits a stale pointer.
-   - Instead of re-scanning all $k$ centroids on refinement epochs, `v3` builds a fast centroid-to-centroid $M$-NN Voronoi neighbor graph ($M \in \{32, 48, 64\}$, taking 2–15 ms even at $k = 16,384$), groups points contiguously by `prev_l1`, and executes **L1/L2-resident exact FP32 BLAS `sgemm(m_j, M, d)`** passes with FP64 mean accumulation and stability-damped SOR ($\omega = 0.25$). Cost becomes **$O(1)$ in $k$**.
-2. **Hub-Splitting Balanced Adaptive-Margin IVF**:
-   - Recursively splits oversized coarse hub buckets ($> 1.8 \cdot k / K_c$ centroids) via 2-means before routing, eliminating `GloVe-1M` / Zipf hub skew.
-   - Applies **Adaptive Coarse-Ratio Dynamic-`nprobe`** (skipping far coarse cells whenever $(d_p - d_0) > \rho \cdot d_0$) and **work-chunked bucket task parallelism** (`128` queries/task) so mega-buckets never stall OpenMP thread tails.
-3. **Compact Block-32/64 Spectral Warm-Start (`d >= 256`) + `PSCS` Inference**:
-   - Projects high-dimensional inputs into a compact `d_low ∈ {32, 64}` subspace using OpenMP-parallel randomized SVD and block-32/64 signed FWHT, lifts conditional means to exact $\mathbb{R}^d$ for free, and transitions **directly into exact FP32 `VNL`** — completely eliminating full-$d$ quantization and full-$d$ global scans.
-   - Caches the subspace projection for out-of-sample `assign()` / `predict()` via **Pythagorean & Cauchy–Schwarz Spectral Cascading (`PSCS`)**, skipping 75%–99% of full-$d$ centroid distance checks at **100.00% exact Recall@1**.
+- **Standard `k-means` (`sklearn`)**: On every pass (25–300 passes), checks **every house against every single post office** (`1M × 16,384` = 16 billion checks per pass).
+- **`e-means` (Meta FAIR)**: Updates post offices on the fly in mini-batches and moves unused post offices to crowded neighborhoods, cutting 25–300 passes down to ~5. **Still checks all 16,384 post offices on every pass.**
+- **`j-means v3`**: Cuts **both** *how many post offices you check* **and** *how expensive each check is*, using 4 straightforward engineering ideas:
+
+```text
+Input X (n × d)
+   │
+   ├─► [1. Smart Seeding + Cheap 8-bit Prep]   Spread outlier spikes, quantize to INT8 (4× less RAM traffic)
+   │        (if d >= 256: compress to 32–64 key dims first — skip full-d global scans completely!)
+   │
+   ├─► [2. Balanced Adaptive-IVF Global Pass]  Route each point via ~64 coarse "ZIP-code" buckets;
+   │        split oversized hub buckets & skip far buckets early; record each point's cluster ID (4 B/pt)
+   │
+   ├─► [3. Local Neighbor-Graph Polish (VNL)]  Build each centroid's 32–64 nearest neighbors (~10 ms);
+   │        group points contiguously by cluster ID -> exact FP32 BLAS matmul on ONLY local neighbors!
+   │
+   └─► [4. Fast Exact predict() (PSCS)]        Check 32–64D sketch first; skip 75%–99% of full-d checks
+                                               whenever the lower bound already loses to current best.
+```
+
+1. **ZIP-Code Routing Instead of Scanning Everything (Hub-Splitting Adaptive-IVF)**
+   - Rather than comparing a point against all `16,384` centroids, `v3` groups centroids into ~`64` coarse regions first and only searches the nearest few regions.
+   - **Balancing fix**: Real data (like word embeddings) has "mega-city" hub buckets that pack 3× more centroids and stall one CPU core while the other 23 sit idle. `v3` automatically splits oversized buckets in half, slices big buckets into 128-query work chunks across OpenMP threads, and short-circuits runner-up buckets whenever the top bucket is already much closer.
+
+2. **Stop Re-Checking the Whole Country (Voronoi-Neighbor Local Refinement — `VNL`)**
+   - After 1–2 global passes, a house in Seattle will never jump to a post office in Miami — it only shifts between the ~32–48 post offices next door.
+   - `v3` records each point's current cluster ID (`4 bytes/point`), finds each centroid's **32–64 nearest neighbor centroids** (~10 ms), **reorders points into contiguous per-cluster arrays** (100% CPU cache-friendly — no random memory gathers), and runs exact FP32 BLAS matrix multiplies against *only* those local neighbors.
+   - **Edge case handled**: If an unused cluster gets moved ("teleported") mid-pass during revival, earlier points still holding its old ID would point across the map. `v3` runs a `< 1 ms` backward redirect sweep at the end of the global pass to repoint them cleanly to their original local neighbor (`0` dead clusters guaranteed).
+   - **Result**: Refinement cost drops from `O(n × k)` to **`O(n × 48)` — completely independent of how large `k` gets.**
+
+3. **Cheap 8-Bit Comparisons That Don't Break on Weird Data (`IHCQ`)**
+   - During the global pass, vectors are compressed from 32-bit floats to 8-bit integers (`4×` less memory bandwidth, using AVX-512 VNNI / AVX2).
+   - Naive `INT8` fails on LLM embeddings (where 1–2 channels are 35× larger than the rest) or shifted data (where `||x - c||²` loses float precision). `v3` subtracts the global mean first and applies a fast, reversible add/subtract mixing pass (signed Walsh–Hadamard) that spreads spike energy evenly across all dimensions before quantizing.
+
+4. **Skip Full-Width Work on Wide Vectors (`Compact Spectral Warm-Start` + `PSCS` Inference)**
+   - For high-dimensional vectors (`d = 784–1536`), `v3` runs the global pass in a compact `32`–`64` dim projection, averages the original full-width points per cluster to jump back to full precision for free, and goes straight into exact `VNL` — **never quantizing or globally scanning all 1,536 dimensions**.
+   - At inference (`predict()` / `assign()`), `v3` scores the tiny 32/64-dim sketch first and uses a simple distance lower bound to **skip 75%–99% of full-width distance checks** while still guaranteeing **100.00% exact nearest centroids** (`7×–9.4×` faster).
 
 ![j-means v3 Algorithmic Ablation Ladder](benchmarks/figures/ablation_breakdown.png)
+
+---
+
+## What Has Been Built (Project Summary)
+
+| Area | What's Done & Verified |
+|---|---|
+| **Core C++17 / OpenMP Engine** | Zero-dependency native C++17 extension ([`jmeans_kernels.cpp`](jmeans/_csrc/jmeans_kernels.cpp)) compiling warning-free (`-Wall -Wextra -Werror`) across 3 automatic SIMD tiers: **`AVX-512 VNNI`** $\to$ **`AVX2`** $\to$ **portable Scalar C++**. |
+| **1-Line `scikit-learn` Drop-In** | Full [`jmeans.KMeans`](jmeans/sklearn_api.py) estimator supporting `fit`, `predict`, `fit_predict`, `transform`, `score`, `Pipeline`, `GridSearchCV`, `clone()`, `pickle`, `float32`/`float64`, and `n_jobs`. Passes **all 51 strict `sklearn` `check_estimator` checks × 4 configs** ([`test_sklearn_dropin.py`](tests/test_sklearn_dropin.py)). |
+| **`v2` $\to$ `v3` Algorithmic Leap** | Added `VNL` ($O(nkd) \to O(nMd)$ local refinement + exact chronological teleport remap), hub-splitting adaptive-margin IVF with work-chunked threading, block-32/64 compact spectral warm-start, and cached `PSCS` exact inference — delivering **2.5×–4.2× speedups over `v2`**, **9×–24× over C++ `e-means-v2@5`**, and **30×–101× over `sklearn.KMeans`** with `dead = 0` on all 8 datasets. |
+| **Optional CUDA GPU Backend** | PyTorch + Triton + cuBLAS Tensor Core engine ([`jmeans_gpu.py`](jmeans/jmeans_gpu.py)) verified on NVIDIA Tesla T4 against official Meta `TorchEmeans` (**1.3×–2.4× faster** than Meta FP16, **4.1×–7.2× faster** than Meta FP32-in, immune to shifted-cone collapse). |
+| **Reproducible Benchmarks, Visuals & CI** | Full 3-seed CPU benchmarks ([`results.json`](benchmarks/results.json)), `sklearn` drop-in suite ([`sklearn_results.json`](benchmarks/sklearn_results.json)), GPU logs ([`gpu_results.json`](benchmarks/gpu_results.json)), two animated GIFs + three figures, installable `v0.3.0` wheel (`uv build`), and green GitHub Actions CI on Python 3.10 & 3.12. |
 
 ---
 
