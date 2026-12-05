@@ -1,0 +1,2172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>j-means v3: Breaking the O(n·k·d) Barrier in Large-Scale k-means Clustering</title>
+  <meta name="description" content="Interactive research paper and live browser playground for j-means v3: 30x–101x faster than scikit-learn KMeans and 9x–24x faster than C++ e-means-v2 via Voronoi-Neighbor Local Refinement (VNL), Hub-Splitting Adaptive-IVF, and PSCS." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,400&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #fcfcfb;
+      --surface: #ffffff;
+      --surface-soft: #f8fafc;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text: #0f172a;
+      --text-body: #334155;
+      --text-muted: #64748b;
+      --emerald: #059669;
+      --emerald-dark: #065f46;
+      --emerald-bg: #ecfdf5;
+      --amber: #d97706;
+      --amber-bg: #fffbeb;
+      --crimson: #dc2626;
+      --crimson-bg: #fef2f2;
+      --sky: #0284c7;
+      --sky-bg: #f0f9ff;
+      --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      --sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      --serif: 'Newsreader', Georgia, 'Times New Roman', serif;
+      --col: 820px;
+      --wide: 1180px;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text-body);
+      font-family: var(--sans);
+      font-size: 16px;
+      line-height: 1.72;
+    }
+
+    /* Sticky Academic Header */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: rgba(252, 252, 251, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      max-width: var(--wide);
+      margin: 0 auto;
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--text);
+      font-weight: 800;
+      font-size: 17px;
+      letter-spacing: -0.02em;
+    }
+    .brand-badge {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-weight: 600;
+      background: var(--emerald-bg);
+      color: var(--emerald-dark);
+      border: 1px solid #a7f3d0;
+      padding: 2px 7px;
+      border-radius: 999px;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      flex-wrap: wrap;
+      font-size: 14px;
+      font-weight: 500;
+    }
+    .nav-links a {
+      color: var(--text-muted);
+      text-decoration: none;
+      transition: color 0.15s;
+    }
+    .nav-links a:hover { color: var(--text); }
+    .nav-cta {
+      background: var(--text);
+      color: #ffffff !important;
+      padding: 6px 13px;
+      border-radius: 7px;
+      font-weight: 600 !important;
+      font-size: 13px;
+    }
+    .nav-cta:hover { background: #1e293b; }
+
+    /* Hero Section */
+    .hero {
+      max-width: var(--col);
+      margin: 48px auto 28px;
+      padding: 0 24px;
+    }
+    .kicker {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--emerald-dark);
+      background: var(--emerald-bg);
+      border: 1px solid #a7f3d0;
+      padding: 4px 11px;
+      border-radius: 999px;
+      margin-bottom: 18px;
+    }
+    h1.paper-title {
+      font-family: var(--serif);
+      font-size: clamp(32px, 4.6vw, 48px);
+      line-height: 1.12;
+      font-weight: 700;
+      color: var(--text);
+      letter-spacing: -0.02em;
+      margin: 0 0 18px;
+    }
+    .subtitle {
+      font-size: 18.5px;
+      line-height: 1.58;
+      color: #475569;
+      margin: 0 0 22px;
+    }
+    .authors-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px 20px;
+      font-size: 14.5px;
+      color: var(--text-muted);
+      padding-bottom: 20px;
+      border-bottom: 1px solid var(--border);
+    }
+    .authors-row strong { color: var(--text); font-weight: 600; }
+    .action-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 20px;
+    }
+    .pill-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 8px 15px;
+      border-radius: 8px;
+      font-size: 13.5px;
+      font-weight: 600;
+      text-decoration: none;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .pill-btn:hover { border-color: var(--text); background: var(--surface-soft); }
+    .pill-btn.primary {
+      background: var(--emerald);
+      border-color: var(--emerald);
+      color: #ffffff;
+    }
+    .pill-btn.primary:hover { background: var(--emerald-dark); border-color: var(--emerald-dark); }
+
+    /* Hero KPI Strip */
+    .kpi-grid {
+      max-width: var(--wide);
+      margin: 24px auto 34px;
+      padding: 0 24px;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+    }
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 18px;
+    }
+    .kpi-val {
+      font-family: var(--mono);
+      font-size: 26px;
+      font-weight: 700;
+      color: var(--emerald-dark);
+      line-height: 1.15;
+    }
+    .kpi-label {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+      margin-top: 4px;
+    }
+    .kpi-sub {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    /* Interactive Playground Widget */
+    .wide-section {
+      max-width: var(--wide);
+      margin: 0 auto 48px;
+      padding: 0 24px;
+    }
+    .playground-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 22px 24px 20px;
+      box-shadow: 0 8px 30px rgba(15, 23, 42, 0.045);
+    }
+    .pg-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .pg-title {
+      font-size: 17px;
+      font-weight: 700;
+      color: var(--text);
+      margin: 0 0 3px;
+    }
+    .pg-desc {
+      font-size: 13.5px;
+      color: var(--text-muted);
+      margin: 0;
+    }
+    .pg-datasets {
+      display: flex;
+      gap: 7px;
+      flex-wrap: wrap;
+    }
+    .ds-btn {
+      font-family: var(--sans);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 6px 11px;
+      border-radius: 7px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-soft);
+      color: var(--text-body);
+      cursor: pointer;
+      transition: all 0.14s;
+    }
+    .ds-btn:hover { border-color: var(--text); }
+    .ds-btn.active {
+      background: var(--text);
+      color: #ffffff;
+      border-color: var(--text);
+    }
+    .pg-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+      margin-bottom: 14px;
+    }
+    .canvas-col {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+    .canvas-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 6px;
+      margin-bottom: 6px;
+      min-height: 24px;
+    }
+    .canvas-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .canvas-badge {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: 5px;
+      white-space: nowrap;
+    }
+    .canvas-wrap {
+      position: relative;
+      border: 1.5px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      background: #ffffff;
+      aspect-ratio: 1 / 1;
+      transition: border-color 0.2s;
+    }
+    .canvas-wrap.done-emerald { border-color: var(--emerald); box-shadow: 0 0 0 2px rgba(5,150,105,0.14); }
+    .canvas-wrap.done-amber { border-color: var(--amber); }
+    .canvas-wrap.done-crimson { border-color: var(--crimson); }
+    .canvas-wrap canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    .canvas-readout {
+      margin-top: 6px;
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+    .canvas-readout strong { color: var(--text); }
+
+    .pg-controls {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+    .play-btn {
+      width: 38px;
+      height: 38px;
+      border-radius: 999px;
+      border: none;
+      background: var(--emerald);
+      color: #ffffff;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: background 0.15s;
+    }
+    .play-btn:hover { background: var(--emerald-dark); }
+    .slider-wrap {
+      flex: 1 1 240px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .slider-meta {
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+    .slider-meta strong { color: var(--text); }
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--emerald);
+      cursor: pointer;
+    }
+    .ctrl-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-size: 12.5px;
+      color: var(--text-body);
+    }
+    .ctrl-right label {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+      user-select: none;
+    }
+    .pg-caption {
+      margin-top: 10px;
+      font-size: 12.5px;
+      color: var(--text-muted);
+      line-height: 1.5;
+    }
+
+    /* Main Paper Column */
+    article.paper {
+      max-width: var(--col);
+      margin: 0 auto 80px;
+      padding: 0 24px;
+    }
+    article h2 {
+      font-family: var(--serif);
+      font-size: 29px;
+      font-weight: 700;
+      color: var(--text);
+      margin: 52px 0 14px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+      letter-spacing: -0.015em;
+      scroll-margin-top: 72px;
+    }
+    article h3 {
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--text);
+      margin: 28px 0 10px;
+      letter-spacing: -0.01em;
+    }
+    article p { margin: 0 0 15px; }
+    article ul, article ol { margin: 0 0 16px; padding-left: 22px; }
+    article li { margin-bottom: 7px; }
+    code {
+      font-family: var(--mono);
+      font-size: 0.86em;
+      background: #f1f5f9;
+      color: #0f172a;
+      padding: 2px 5px;
+      border-radius: 4px;
+    }
+
+    /* Callouts & Equations */
+    .callout {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--emerald);
+      border-radius: 10px;
+      padding: 15px 18px;
+      margin: 20px 0;
+      font-size: 15px;
+    }
+    .callout.warn { border-left-color: var(--amber); background: var(--amber-bg); }
+    .callout.info { border-left-color: var(--sky); background: var(--sky-bg); }
+    .callout-title {
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 5px;
+      font-size: 14.5px;
+    }
+    .eq-block {
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 18px;
+      margin: 16px 0;
+      font-family: var(--serif);
+      font-size: 17px;
+      color: var(--text);
+      text-align: center;
+      overflow-x: auto;
+    }
+    .eq-sub {
+      display: block;
+      font-family: var(--sans);
+      font-size: 12.5px;
+      color: var(--text-muted);
+      margin-top: 6px;
+    }
+
+    /* Pipeline Box */
+    .pipeline-box {
+      background: #0f172a;
+      color: #e2e8f0;
+      border-radius: 12px;
+      padding: 18px 20px;
+      font-family: var(--mono);
+      font-size: 12.5px;
+      line-height: 1.62;
+      overflow-x: auto;
+      margin: 20px 0;
+    }
+    .pipeline-box .hl { color: #34d399; font-weight: 600; }
+    .pipeline-box .hl2 { color: #38bdf8; font-weight: 600; }
+    .pipeline-box .dim { color: #94a3b8; }
+
+    /* Pillar Grid */
+    .pillar-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      margin: 20px 0 26px;
+    }
+    .pillar-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 18px;
+    }
+    .pillar-num {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--emerald-dark);
+      background: var(--emerald-bg);
+      padding: 2px 7px;
+      border-radius: 999px;
+      display: inline-block;
+      margin-bottom: 8px;
+    }
+    .pillar-card h4 {
+      margin: 0 0 6px;
+      font-size: 15.5px;
+      color: var(--text);
+    }
+    .pillar-card p {
+      margin: 0;
+      font-size: 13.8px;
+      line-height: 1.55;
+      color: var(--text-body);
+    }
+
+    /* Figures */
+    figure.paper-fig {
+      margin: 26px -60px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      text-align: center;
+    }
+    figure.paper-fig img {
+      max-width: 100%;
+      height: auto;
+      border-radius: 6px;
+      display: block;
+      margin: 0 auto;
+    }
+    figure.paper-fig figcaption {
+      margin-top: 10px;
+      padding: 0 8px;
+      font-size: 13px;
+      color: var(--text-muted);
+      text-align: left;
+      line-height: 1.5;
+    }
+    figure.paper-fig figcaption strong { color: var(--text); }
+
+    /* Tables */
+    .table-wrap {
+      overflow-x: auto;
+      margin: 18px 0 26px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      font-variant-numeric: tabular-nums;
+    }
+    thead th {
+      background: var(--surface-soft);
+      color: var(--text);
+      font-weight: 700;
+      text-align: right;
+      padding: 9px 11px;
+      border-bottom: 1.5px solid var(--border-strong);
+      white-space: nowrap;
+    }
+    thead th:first-child, thead th:nth-child(2) { text-align: left; }
+    tbody td {
+      padding: 7px 11px;
+      border-bottom: 1px solid #f1f5f9;
+      text-align: right;
+      white-space: nowrap;
+    }
+    tbody td:first-child, tbody td:nth-child(2) { text-align: left; }
+    tbody tr.hl-row { background: #ecfdf5; font-weight: 600; color: var(--text); }
+    tbody tr.hl-row td:nth-child(2) { color: var(--emerald-dark); }
+    tbody tr.ds-sep td { border-top: 1.5px solid var(--border); }
+
+    /* Code & BibTeX */
+    pre.code-block {
+      position: relative;
+      background: #0f172a;
+      color: #e2e8f0;
+      border-radius: 10px;
+      padding: 16px 18px;
+      font-family: var(--mono);
+      font-size: 13px;
+      line-height: 1.58;
+      overflow-x: auto;
+      margin: 14px 0 22px;
+    }
+    .copy-wrap { position: relative; }
+    .copy-btn {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      background: rgba(255, 255, 255, 0.12);
+      color: #f8fafc;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      border-radius: 6px;
+      padding: 4px 10px;
+      font-family: var(--sans);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .copy-btn:hover { background: rgba(255, 255, 255, 0.22); }
+
+    /* References & Footer */
+    ol.refs {
+      font-size: 13.8px;
+      color: var(--text-muted);
+      line-height: 1.6;
+    }
+    ol.refs li { margin-bottom: 8px; }
+    ol.refs strong { color: var(--text); }
+    footer.site-footer {
+      border-top: 1px solid var(--border);
+      padding: 28px 24px 44px;
+      text-align: center;
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+    footer a { color: var(--text); text-decoration: none; font-weight: 600; }
+
+    /* Responsive */
+    @media (max-width: 1080px) {
+      .pg-grid { grid-template-columns: repeat(2, 1fr); }
+      .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+      figure.paper-fig { margin: 24px 0; }
+    }
+    @media (max-width: 680px) {
+      .pg-grid { grid-template-columns: 1fr; }
+      .kpi-grid { grid-template-columns: 1fr; }
+      .pillar-grid { grid-template-columns: 1fr; }
+      .nav-links { gap: 12px; font-size: 13px; }
+    }
+    @media print {
+      .topbar, .pg-controls, .pg-datasets, .action-pills, .copy-btn { display: none !important; }
+      body { background: #fff; font-size: 11pt; }
+      figure.paper-fig { margin: 16px 0; break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#">
+        <span>j-means v3</span>
+        <span class="brand-badge">v0.3.0</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#playground">Playground</a>
+        <a href="#how-it-works">How It Works</a>
+        <a href="#hardware-lesson">Hardware Lesson</a>
+        <a href="#benchmarks">Benchmarks</a>
+        <a href="#dino10b">Dino10B &amp; GPU</a>
+        <a href="#cite">Cite</a>
+        <a class="nav-cta" href="https://github.com/chenwainuo/jmeans" target="_blank" rel="noopener">GitHub ↗</a>
+      </nav>
+    </div>
+  </header>
+
+  <section class="hero">
+    <div class="kicker">Open-Source Technical Report &amp; Interactive Playground · MIT License</div>
+    <h1 class="paper-title">j-means v3: Breaking the O(n·k·d) Barrier in Large-Scale k-means Clustering</h1>
+    <p class="subtitle">
+      An algorithmic and systems-level replacement for Lloyd's k-means and streaming e-means — combining
+      <strong>Voronoi-Neighbor Graph Local Refinement (VNL)</strong>, <strong>Hub-Splitting Balanced Adaptive-IVF</strong>,
+      <strong>Isometric Hadamard-Centered Quantization (IHCQ)</strong>, and <strong>PSCS Exact Inference</strong> inside a
+      1-line drop-in replacement for <code>sklearn.cluster.KMeans</code>.
+    </p>
+    <div class="authors-row">
+      <span><strong>jmeans Contributors</strong></span>
+      <span>·</span>
+      <span>Release <strong>v0.3.0</strong></span>
+      <span>·</span>
+      <span><code>pip install git+https://github.com/chenwainuo/jmeans.git</code></span>
+    </div>
+    <div class="action-pills">
+      <a class="pill-btn primary" href="#playground">▶ Try Live Playground</a>
+      <a class="pill-btn" href="https://github.com/chenwainuo/jmeans" target="_blank" rel="noopener">GitHub Repo</a>
+      <a class="pill-btn" href="#benchmarks">Verified Benchmarks</a>
+      <button class="pill-btn" onclick="window.print()">Print / Save PDF</button>
+      <a class="pill-btn" href="#cite">BibTeX</a>
+    </div>
+  </section>
+
+  <!-- KPI Summary Strip -->
+  <section class="kpi-grid">
+    <div class="kpi-card">
+      <div class="kpi-val">30×–101×</div>
+      <div class="kpi-label">Faster than sklearn.KMeans</div>
+      <div class="kpi-sub">51/51 official check_estimator passed · 0 dead</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-val">9.1×–24.1×</div>
+      <div class="kpi-label">Faster than C++ e-means-v2@5</div>
+      <div class="kpi-sub">Same-engine T=24 CPU · 9.5×–55.1× fewer raw MACs</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-val">O(n · M · d)</div>
+      <div class="kpi-label">O(1)-in-k Local Refinement</div>
+      <div class="kpi-sub">Cache-contiguous VNL checks only 32–64 neighbors</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-val">7.0×–9.4×</div>
+      <div class="kpi-label">Faster Exact predict() (PSCS)</div>
+      <div class="kpi-sub">100.00% Recall@1 · 75%–99% Cauchy–Schwarz skips</div>
+    </div>
+  </section>
+
+  <!-- Live In-Browser Interactive Playground -->
+  <section id="playground" class="wide-section">
+    <div class="playground-card">
+      <div class="pg-header">
+        <div>
+          <h2 class="pg-title">Live Interactive Browser Playground: Lloyd k-means vs. e-means vs. j-means v3</h2>
+          <p class="pg-desc">
+            Runs all three real algorithms live in your browser, synchronized by exact distance evaluations per point (checks/pt).
+          </p>
+        </div>
+        <div class="pg-datasets" id="dsButtons">
+          <button class="ds-btn active" data-ds="archipelago">Imbalanced Archipelago (k=20)</button>
+          <button class="ds-btn" data-ds="zipf">Zipf Hubs + Pockets (k=20)</button>
+          <button class="ds-btn" data-ds="rings">Concentric Rings (k=16)</button>
+          <button class="ds-btn" data-ds="cone">Shifted Narrow Cone (k=16)</button>
+        </div>
+      </div>
+
+      <div class="pg-grid">
+        <div class="canvas-col">
+          <div class="canvas-head">
+            <span class="canvas-title">1. Lloyd k-means</span>
+            <span class="canvas-badge" id="badgeLloyd" style="background:var(--crimson-bg);color:var(--crimson);">O(n·k)</span>
+          </div>
+          <div class="canvas-wrap" id="wrapLloyd">
+            <canvas id="cvLloyd" width="320" height="320"></canvas>
+          </div>
+          <div class="canvas-readout">
+            <span id="phaseLloyd">Init</span>
+            <span>MSE <strong id="mseLloyd">—</strong></span>
+          </div>
+        </div>
+
+        <div class="canvas-col">
+          <div class="canvas-head">
+            <span class="canvas-title">2. e-means (EMA)</span>
+            <span class="canvas-badge" id="badgeEmeans" style="background:var(--amber-bg);color:var(--amber);">O(n·k)</span>
+          </div>
+          <div class="canvas-wrap" id="wrapEmeans">
+            <canvas id="cvEmeans" width="320" height="320"></canvas>
+          </div>
+          <div class="canvas-readout">
+            <span id="phaseEmeans">Init</span>
+            <span>MSE <strong id="mseEmeans">—</strong></span>
+          </div>
+        </div>
+
+        <div class="canvas-col">
+          <div class="canvas-head">
+            <span class="canvas-title" style="color:var(--emerald-dark);">3. j-means v3 (IVF + VNL)</span>
+            <span class="canvas-badge" id="badgeV3" style="background:var(--emerald-bg);color:var(--emerald-dark);">O(n·M)</span>
+          </div>
+          <div class="canvas-wrap" id="wrapV3">
+            <canvas id="cvV3" width="320" height="320"></canvas>
+          </div>
+          <div class="canvas-readout">
+            <span id="phaseV3">Init</span>
+            <span>MSE <strong id="mseV3" style="color:var(--emerald-dark);">—</strong></span>
+          </div>
+        </div>
+
+        <div class="canvas-col">
+          <div class="canvas-head">
+            <span class="canvas-title">Training MSE Curve</span>
+            <span class="canvas-badge" id="badgeLoss" style="background:#f1f5f9;color:#475569;">Lower-Left Better</span>
+          </div>
+          <div class="canvas-wrap" style="border-color:var(--border);">
+            <canvas id="cvLoss" width="320" height="320"></canvas>
+          </div>
+          <div class="canvas-readout">
+            <span id="speedSummary" style="color:var(--emerald-dark);font-weight:600;">—</span>
+            <span id="workRatio">—</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="pg-controls">
+        <button class="play-btn" id="btnPlay" title="Play / Pause">⏸</button>
+        <div class="slider-wrap">
+          <div class="slider-meta">
+            <span>Compute budget: <strong id="workLabel">0 checks/pt</strong></span>
+            <span id="gearLabel">1× detail</span>
+          </div>
+          <input type="range" id="workSlider" min="0" max="500" step="0.5" value="0" />
+        </div>
+        <div class="ctrl-right">
+          <label><input type="checkbox" id="chkOverlay" checked /> Show search rays &amp; VNL graph</label>
+          <button class="ds-btn" id="btnReseed">↻ New Seed</button>
+        </div>
+      </div>
+      <div class="pg-caption" id="pgCaption">
+        Watch how <strong>Lloyd</strong> (red rays) and <strong>e-means</strong> (amber rays) compare points against <em>every</em> centroid on every pass,
+        while <strong>j-means v3</strong> routes through coarse cyan IVF buckets on Pass 1, then locks into the emerald <strong>VNL neighbor graph</strong>
+        (checking only <code>M=4</code> local neighbors per point) with a profit-gated <code>Gain_1D</code> split — converging in ~23 checks/pt instead of 100–500.
+      </div>
+    </div>
+  </section>
+
+  <!-- Main Technical Paper / Blog Body -->
+  <article class="paper">
+    <h2 id="abstract">1. Motivation: Breaking Past the O(n·k·d) Wall</h2>
+    <p>
+      Standard Lloyd <em>k</em>-means (<code>sklearn.cluster.KMeans</code>) evaluates every point against all <em>k</em> centroids
+      on every full pass, typically requiring 25–300 passes (<code>O(E · n · k · d)</code>). Recently, Meta FAIR's
+      <strong>e-means</strong> [4] showed a major leap: streaming mini-batch exponential moving averages (EMA) paired with
+      formulaic scaling laws and cluster revival reach equal or lower MSE in just <strong>2–5 epochs</strong> — an ~10× reduction
+      in epochs over Lloyd's algorithm.
+    </p>
+    <p>
+      Yet even at 5 epochs, <code>e-means</code> still pays <strong>O(n · k · d)</strong> work on every epoch. On modern embedding
+      workloads — clustering <code>1,000,000</code> vectors into <code>k = 16,384</code> centroids (<code>SIFT-1M</code>, <code>GloVe-1M</code>)
+      or <code>500,000 × 960-d</code> vision descriptors (<code>GIST-500K</code>) — 5 full epochs still consume
+      <strong>8–10 trillion multiply-accumulates (MACs)</strong>.
+    </p>
+    <div class="callout">
+      <div class="callout-title">Core Thesis of j-means v3</div>
+      Global search is only needed to put points into the right neighborhood <em>once</em>. After 1–2 coarse-routed quantized global passes,
+      points almost never jump across the space — they only adjust across adjacent Voronoi boundaries.
+      By switching refinement to a <strong>cache-contiguous Voronoi-Neighbor Graph (<code>VNL</code>)</strong>, per-pass refinement drops
+      from <strong>O(n · k · d)</strong> to <strong>O(n · M · d)</strong> (with <code>M ∈ {32, 48, 64}</code>, independent of <code>k</code>),
+      cutting hardware-independent raw MACs by <strong>9.5×–93.6×</strong> and real CPU wall-clock time by <strong>9.1×–33.8×</strong>
+      over same-engine C++ <code>e-means-v2@5</code> with <strong>zero dead clusters</strong>.
+    </div>
+
+    <h2 id="how-it-works">2. How j-means v3 Works (Plain-English SWE Guide)</h2>
+    <p>
+      Think of clustering <code>1,000,000</code> vectors into <code>16,384</code> clusters like <strong>assigning 1 million houses
+      to 16,384 post offices</strong>. Standard <code>k-means</code> checks every house against all 16,384 post offices 25+ times.
+      <code>j-means v3</code> runs a 4-stage pipeline that eliminates redundant comparisons without sacrificing accuracy:
+    </p>
+
+    <div class="pipeline-box">
+<span class="dim">Input Matrix X (n × d, float32)</span>
+  │
+  ├─► <span class="hl">[Stage 0: Centering, Seeding &amp; Compact Sketch]</span>
+  │     Subtract exact FP64 mean μ; seed rare modes via 98th-pct clipped k-means||.
+  │     If d ≥ 256: randomized SVD projects X → compact d₁ ∈ {32, 64} (never quantize full d!).
+  │
+  ├─► <span class="hl2">[Stage 1: Hub-Splitting Balanced Adaptive-IVF Global Pass]</span>
+  │     Group centroids into ~64 coarse "ZIP-code" buckets; split hub buckets &gt;1.8× mean size.
+  │     Skip far buckets early if (d_p − d₀) &gt; ρ·d₀; execute 128-query work chunks on INT8 VNNI/AVX2.
+  │     Record each point's cluster ID prev_l1[i] (4 B/pt, 0 extra FLOPs) + O(n) teleport remap!
+  │
+  ├─► <span class="hl">[Stage 2: Voronoi-Neighbor Local Refinement — VNL, O(n·M·d)]</span>
+  │     Build centroid-to-centroid M-NN graph (M ∈ {32, 48, 64}, takes 2–15 ms at k=16,384).
+  │     Counting-sort points by prev_l1 → contiguous per-cluster exact FP32 cblas_sgemm(m_j, M, d).
+  │     Exact FP64 centroid sums + stability-damped SOR (ω=0.25) + 1-shot Gain_1D split.
+  │
+  └─► <span class="hl2">[Stage 3: Cached PSCS Out-of-Sample predict() / assign()]</span>
+        Score compact 32/64-D sketch first; prune 75%–99% of full-d distance checks using exact
+        Pythagorean + Cauchy–Schwarz lower bound → 7×–9.4× faster predict() at 100.00% Recall@1.
+    </div>
+
+    <div class="pillar-grid">
+      <div class="pillar-card">
+        <span class="pillar-num">PILLAR 1 · O(1) IN k</span>
+        <h4>Voronoi-Neighbor Local Refinement (VNL)</h4>
+        <p>
+          Once a house is assigned to Seattle, it won't suddenly move to Miami. Grouping points contiguously by <code>prev_l1</code>
+          lets every cluster run an L1/L2-resident FP32 BLAS <code>sgemm</code> against only its <code>M=32..64</code> nearest neighbor
+          centroids — eliminating both O(k) scaling and random memory gathers.
+        </p>
+      </div>
+      <div class="pillar-card">
+        <span class="pillar-num">PILLAR 2 · ZERO STALE POINTERS</span>
+        <h4>Chronological Teleport Remap</h4>
+        <p>
+          If cluster <code>dst</code> is revived (teleported across space) mid-epoch at batch <code>b</code>, earlier points with
+          <code>prev_l1[i] == dst</code> would point to the wrong region. A single <code>&lt;1 ms</code> backward pass over
+          <code>(batch, dst → modal_l2)</code> remaps every affected pointer through arbitrary multi-hop chains with zero FLOPs.
+        </p>
+      </div>
+      <div class="pillar-card">
+        <span class="pillar-num">PILLAR 3 · HUB IMMUNITY</span>
+        <h4>Balanced Adaptive-Margin IVF</h4>
+        <p>
+          Word embeddings (<code>GloVe-1M</code>) create mega-buckets with 2.4× skew that stall OpenMP thread tails.
+          <code>v3</code> splits oversized coarse buckets via 2-means, chunks active queries into 128-row parallel tasks, and prunes
+          distant coarse cells whenever <code>(d_p − d₀) &gt; ρ·d₀</code>.
+        </p>
+      </div>
+      <div class="pillar-card">
+        <span class="pillar-num">PILLAR 4 · OUTLIER SAFE + EXACT PREDICT</span>
+        <h4>IHCQ + Compact Spectral &amp; PSCS</h4>
+        <p>
+          FP64 centering + signed Walsh–Hadamard mixing spreads 35× LLM outlier channels evenly before INT8 quantization.
+          For <code>d ≥ 256</code>, training stays in 32–64D until free conditional-mean lift into exact <code>VNL</code>, while
+          <code>PSCS</code> caches the sketch for 7×–9.4× faster exact <code>predict()</code>.
+        </p>
+      </div>
+    </div>
+
+    <h3>Exact Key Formulas</h3>
+    <p>
+      Two lightweight mathematical invariants keep <code>j-means v3</code> both fast and numerically bulletproof:
+    </p>
+    <div class="eq-block">
+      Gain<sub>1D</sub>(<em>s</em>) =
+      <span style="white-space:nowrap;">(<em>n</em><sub>+</sub> · <em>n</em><sub>−</sub>) / (<em>n</em><sub>+</sub> + <em>n</em><sub>−</sub>) · (<em>μ</em><sub>+</sub> − <em>μ</em><sub>−</sub>)<sup>2</sup></span>
+      &nbsp;&gt;&nbsp; <em>γ</em> · Loss<sub>rem</sub>(<em>d</em>)
+      <span class="eq-sub">
+        <strong>Profit-Gated Asymmetric Split:</strong> A low-utility cluster <em>d</em> is only moved to split donor <em>s</em>
+        when the exact 1D MSE reduction along <em>s</em>'s principal Oja axis strictly exceeds <em>γ</em>=1.25× the removal cost of <em>d</em>.
+      </span>
+    </div>
+    <div class="eq-block">
+      ‖<em>x</em> − <em>c</em>‖<sup>2</sup> &nbsp;≥&nbsp;
+      ‖<em>x</em><sup>∥</sup> − <em>c</em><sup>∥</sup>‖<sup>2</sup> + (‖<em>x</em><sup>⊥</sup>‖ − ‖<em>c</em><sup>⊥</sup>‖)<sup>2</sup>
+      <span class="eq-sub">
+        <strong>PSCS Exact Lower Bound:</strong> By Pythagoras + Cauchy–Schwarz, any candidate whose compact 32/64-D subspace distance
+        plus residual-norm gap exceeds the current best exact distance <em>d</em><sub>best</sub><sup>2</sup> is mathematically guaranteed
+        to lose and skipped without touching full-<em>d</em> memory (75%–99% skip rate at 100.00% exact Recall@1).
+      </span>
+    </div>
+
+    <h2 id="hardware-lesson">3. Systems Reality: The 40:1 Gather-vs-GEMM Cliff</h2>
+    <p>
+      An important negative finding guided the final <code>v3</code> architecture. Before building <code>VNL</code>, we first
+      implemented full <code>PSCS</code> directly inside the streaming training epochs. On paper it looked like a home run:
+      raw MACs dropped <strong>3×–11×</strong> (<code>GIST-500K</code> from 1,136G → 105G MACs; <code>SIFT-1M</code> from 1,246G → 133G).
+      <strong>Yet wall-clock training time got slower.</strong>
+    </p>
+    <div class="callout warn">
+      <div class="callout-title">Why Fewer FLOPs Can Be Slower on Modern CPUs (and How VNL Fixed It)</div>
+      On an AVX-512 VNNI server (AMD EPYC 9254), our contiguous 4×32 quantized GEMM kernel sustains <strong>~1,000 G-MAC/s</strong>.
+      By contrast, irregular per-point FP32 verification of 12–16 randomly indexed candidates sustains only <strong>~25 G-MAC/s</strong>
+      — a <strong>40:1 throughput cliff</strong>.
+      <br /><br />
+      <strong>The fix:</strong> Keep <code>PSCS</code> for <em>out-of-sample inference</em> (<code>predict()</code> / <code>assign()</code>),
+      where it competes against FP32 SGEMM and wins by <strong>7.0×–9.4×</strong>. For <em>training refinement</em>, counting-sort points
+      by <code>prev_l1</code> so every cluster executes a <strong>100% contiguous L1/L2-resident <code>cblas_sgemm(m_j, M, d)</code></strong>
+      at 250–350 G-MAC/s — cutting <strong>both</strong> raw MACs and real wall-clock time together.
+    </div>
+
+    <figure class="paper-fig">
+      <img src="assets/ablation_breakdown.png" alt="j-means v3 Algorithmic Ablation Ladder" />
+      <figcaption>
+        <strong>Figure 1 — Stepwise v3 Algorithmic Ablation Ladder (T=24, 3-seed medians).</strong>
+        Every stage monotonically reduces both wall-clock latency and raw MACs across all four large-scale benchmarks:
+        adding Hub-Splitting Adaptive-IVF cuts MACs by up to 2.0× (1.8× faster on SIFT-1M), and adding VNL + Compact Spectral
+        cuts total time 1.5×–3.2× further (2.8×–4.2× fewer MACs than v2).
+      </figcaption>
+    </figure>
+
+    <h2 id="benchmarks">4. Verified Experimental Evaluation</h2>
+    <p>
+      All CPU experiments were run on a 24-core AMD EPYC 9254 (AVX-512 VNNI) with <code>GOMP_SPINCOUNT=0 OPENBLAS_NUM_THREADS=1</code>
+      to prevent nested thread oversubscription. Every baseline uses identical thread counts (<code>T=24</code>, plus dedicated
+      <code>T=1</code> single-core verification), 3-seed medians (<code>42, 43, 44</code>), 100% full-dataset exact FP64 evaluation,
+      and separate honest accounting of raw <code>FP32</code> and <code>INT8</code> G-MACs (no artificial <code>/4</code> discount).
+    </p>
+
+    <figure class="paper-fig">
+      <img src="assets/speed_race.gif" alt="Wall-Clock Speed Race: k-means vs e-means vs j-means v3" />
+      <figcaption>
+        <strong>Figure 2 — Synchronized Wall-Clock Race (Measured Timings).</strong>
+        Left: <code>GIST-100K (d=960, k=512)</code> drop-in <code>sklearn</code> race (<code>j-means v3</code> finishes in 0.70s vs.
+        64.52s for <code>sklearn.KMeans</code> capped at 25 iters). Right: <code>SIFT-1M (k=16,384)</code> million-scale engine race
+        (1.26s vs. 4.84s for <code>v2</code>, 9.22s for C++ IVF@5, and 30.36s for C++ Flat@5).
+      </figcaption>
+    </figure>
+
+    <h3>4.1 Drop-In Comparison vs. scikit-learn &amp; C++ e-means-v2</h3>
+    <p>
+      Complete <code>.fit(X)</code> wall-clock times (including exact final <code>labels_</code> and FP64 <code>inertia_</code>).
+      <code>sklearn.KMeans</code> is capped at <code>n_init=1, max_iter=25</code> (its default <code>max_iter=300</code> is up to 12× slower).
+    </p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Dataset</th>
+            <th>Method</th>
+            <th>Fit Time</th>
+            <th>vs sklearn</th>
+            <th>vs MiniBatch</th>
+            <th>vs e-means@5</th>
+            <th>Held-Out Test MSE</th>
+            <th>Dead</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>FMNIST-50K</strong> (784d, k=256)</td><td>sklearn.KMeans (25 iters)</td><td>12.18 s</td><td>1.0×</td><td>0.3×</td><td>0.03×</td><td>1,171,224.0</td><td>0</td></tr>
+          <tr><td></td><td>sklearn.MiniBatchKMeans</td><td>3.51 s</td><td>3.5×</td><td>1.0×</td><td>0.1×</td><td>1,181,937.3</td><td>0</td></tr>
+          <tr><td></td><td>e-means-v2@5 (C++)</td><td>0.42 s</td><td>29.3×</td><td>8.5×</td><td>1.0×</td><td>1,165,477.6</td><td>0</td></tr>
+          <tr class="hl-row"><td></td><td>jmeans.KMeans [balanced]</td><td>0.38 s</td><td>31.8×</td><td>9.2×</td><td>1.1×</td><td>1,166,528.7</td><td>0</td></tr>
+
+          <tr class="ds-sep"><td><strong>SIFT-100K</strong> (128d, k=1024)</td><td>sklearn.KMeans (25 iters)</td><td>16.91 s</td><td>1.0×</td><td>0.2×</td><td>0.02×</td><td>51,778.8</td><td>0</td></tr>
+          <tr><td></td><td>sklearn.MiniBatchKMeans</td><td>2.95 s</td><td>5.7×</td><td>1.0×</td><td>0.1×</td><td>52,229.3</td><td>0</td></tr>
+          <tr><td></td><td>e-means-v2@5 (C++)</td><td>0.39 s</td><td>43.8×</td><td>7.6×</td><td>1.0×</td><td>51,535.9</td><td>0</td></tr>
+          <tr class="hl-row"><td></td><td>jmeans.KMeans [fast / balanced]</td><td>0.17 / 0.20 s</td><td>101.1× / 85.6×</td><td>17.7× / 15.0×</td><td>2.3× / 2.0×</td><td>51,671 / 51,604</td><td>0</td></tr>
+
+          <tr class="ds-sep"><td><strong>GIST-100K</strong> (960d, k=512)</td><td>sklearn.KMeans (25 iters)</td><td>64.52 s</td><td>1.0×</td><td>0.1×</td><td>0.01×</td><td>1.1453</td><td>0</td></tr>
+          <tr><td></td><td>sklearn.MiniBatchKMeans</td><td>8.05 s</td><td>8.0×</td><td>1.0×</td><td>0.1×</td><td>1.2060</td><td>0</td></tr>
+          <tr><td></td><td>e-means-v2@5 (C++)</td><td>0.93 s</td><td>69.3×</td><td>8.7×</td><td>1.0×</td><td>1.1500</td><td>0</td></tr>
+          <tr class="hl-row"><td></td><td>jmeans.KMeans [fast / balanced]</td><td>0.67 / 0.70 s</td><td>95.9× / 91.5×</td><td>12.0× / 11.4×</td><td>1.4× / 1.3×</td><td>1.1524 / 1.1507</td><td>0</td></tr>
+
+          <tr class="ds-sep"><td><strong>SIFT-1M</strong> (128d, k=4096)</td><td>sklearn.MiniBatchKMeans</td><td>17.20 s</td><td>—</td><td>1.0×</td><td>0.4×</td><td>46,079.7</td><td>0</td></tr>
+          <tr><td></td><td>e-means-v2@5 (C++)</td><td>6.71 s</td><td>—</td><td>2.6×</td><td>1.0×</td><td>45,404.8</td><td>0</td></tr>
+          <tr class="hl-row"><td></td><td>jmeans.KMeans [balanced]</td><td>2.54 s</td><td>—</td><td>6.8×</td><td>2.6×</td><td>45,497.1</td><td>0</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>4.2 Same-Engine Core Comparison: j-means v3 vs. v2 vs. C++ e-means-v2</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Dataset</th>
+            <th>Method (T=24, 3-seed median)</th>
+            <th>Time</th>
+            <th>vs Flat@5</th>
+            <th>vs IVF@5</th>
+            <th>vs v2</th>
+            <th>FP32 / INT8 G-MACs</th>
+            <th>MAC Cut</th>
+            <th>Test MSE</th>
+            <th>Dead</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>SIFT-1M</strong> (k=16384)</td><td>e-means-v2@5 (C++ Flat)</td><td>30.36 s</td><td>1.0×</td><td>0.3×</td><td>0.2×</td><td>10,384 / 0</td><td>1.0×</td><td>40,799.7</td><td>0</td></tr>
+          <tr><td></td><td>e-means-v2-ivf@5 (C++ IVF)</td><td>9.22 s</td><td>3.3×</td><td>1.0×</td><td>0.5×</td><td>1,483 / 0</td><td>7.0×</td><td>40,870.9</td><td>0</td></tr>
+          <tr><td></td><td>j-means v2 [balanced]</td><td>4.84 s</td><td>6.3×</td><td>1.9×</td><td>1.0×</td><td>10 / 1,239</td><td>8.3×</td><td>40,862.3</td><td>0</td></tr>
+          <tr class="hl-row"><td></td><td>j-means v3 [balanced]</td><td>1.26 s</td><td>24.1×</td><td>7.3×</td><td>3.8×</td><td>20 / 363</td><td>27.1×</td><td>40,984.3</td><td>0</td></tr>
+          <tr class="hl-row"><td></td><td>j-means v3 [quality]</td><td>1.64 s</td><td>18.5×</td><td>5.6×</td><td>2.9×</td><td>33 / 522</td><td>18.7×</td><td>40,907.0</td><td>0</td></tr>
+
+          <tr class="ds-sep"><td><strong>GloVe-1M</strong> (k=16384)</td><td>e-means-v2@5 (C++ Flat)</td><td>23.13 s</td><td>1.0×</td><td>0.8×</td><td>0.3×</td><td>8,194 / 0</td><td>1.0×</td><td>20.6422</td><td>0</td></tr>
+          <tr><td></td><td>e-means-v2-ivf@5 (C++ IVF)</td><td>18.16 s</td><td>1.3×</td><td>1.0×</td><td>0.4×</td><td>2,689 / 0</td><td>3.0×</td><td>20.6575</td><td>0</td></tr>
+          <tr><td></td><td>j-means v2 [balanced]</td><td>7.23 s</td><td>3.2×</td><td>2.5×</td><td>1.0×</td><td>8 / 2,837</td><td>2.9×</td><td>20.6620</td><td>0</td></tr>
+          <tr class="hl-row"><td></td><td>j-means v3 [balanced]</td><td>1.71 s</td><td>13.5×</td><td>10.6×</td><td>4.2×</td><td>17 / 850</td><td>9.5×</td><td>20.7418</td><td>0</td></tr>
+          <tr class="hl-row"><td></td><td>j-means v3 [quality]</td><td>2.99 s</td><td>7.7×</td><td>6.1×</td><td>2.4×</td><td>30 / 1,615</td><td>5.0×</td><td>20.6842</td><td>0</td></tr>
+
+          <tr class="ds-sep"><td><strong>GIST-500K</strong> (960d, k=4096)</td><td>e-means-v2@5 (C++ Flat)</td><td>21.76 s</td><td>1.0×</td><td>0.6×</td><td>0.1×</td><td>9,841 / 0</td><td>1.0×</td><td>1.0593</td><td>0</td></tr>
+          <tr><td></td><td>e-means-v2-ivf@5 (C++ IVF)</td><td>13.63 s</td><td>1.6×</td><td>1.0×</td><td>0.2×</td><td>1,643 / 0</td><td>6.0×</td><td>1.0578</td><td>0</td></tr>
+          <tr><td></td><td>j-means v2 [balanced]</td><td>2.94 s</td><td>7.4×</td><td>4.6×</td><td>1.0×</td><td>52 / 1,046</td><td>9.0×</td><td>1.0575</td><td>0</td></tr>
+          <tr class="hl-row"><td></td><td>j-means v3 [fast]</td><td>0.73 s</td><td>29.8×</td><td>18.7×</td><td>4.0×</td><td>67 / 38</td><td>93.6×</td><td>1.0591</td><td>0</td></tr>
+          <tr class="hl-row"><td></td><td>j-means v3 [balanced]</td><td>0.92 s</td><td>23.7×</td><td>14.8×</td><td>3.2×</td><td>107 / 71</td><td>55.1×</td><td>1.0581</td><td>0</td></tr>
+
+          <tr class="ds-sep"><td><strong>LLM-Outlier</strong> (1536d, k=2048)</td><td>e-means-v2@5 (C++ Flat)</td><td>4.89 s</td><td>1.0×</td><td>0.9×</td><td>0.3×</td><td>1,576 / 0</td><td>1.0×</td><td>325.5879</td><td>0</td></tr>
+          <tr><td></td><td>e-means-v2-ivf@5 (C++ IVF)</td><td>4.34 s</td><td>1.1×</td><td>1.0×</td><td>0.3×</td><td>260 / 0</td><td>6.1×</td><td>326.1794</td><td>0</td></tr>
+          <tr><td></td><td>j-means v2 [balanced]</td><td>1.33 s</td><td>3.7×</td><td>3.3×</td><td>1.0×</td><td>32 / 140</td><td>9.2×</td><td>326.0469</td><td>0</td></tr>
+          <tr class="hl-row"><td></td><td>j-means v3 [balanced]</td><td>0.54 s</td><td>9.1×</td><td>8.0×</td><td>2.5×</td><td>32 / 27</td><td>26.9×</td><td>325.0458</td><td>0</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p>
+      <strong>Single-threaded algorithmic check (<code>T = 1</code>):</strong> With zero multi-threading advantage,
+      <code>j-means v3 [balanced]</code> runs <strong>6.4× faster</strong> than C++ <code>e-means-v2@5</code> on
+      <code>LLM-Outlier-50K</code> (<code>0.94s</code> vs. <code>6.06s</code>; <strong>9.6× fewer raw MACs</strong>; 2.8× faster than <code>v2</code>)
+      and <strong>3.8× faster</strong> on <code>SIFT-100K</code> (<code>0.73s</code> vs. <code>2.78s</code>).
+    </p>
+
+    <figure class="paper-fig">
+      <img src="assets/pareto_large_scale.png" alt="Large-Scale Time vs Test MSE Pareto Frontier" />
+      <figcaption>
+        <strong>Figure 3 — Time vs. Exact FP64 Held-Out Test MSE Pareto Frontier (T=24, 3 Seeds).</strong>
+        <code>j-means v3</code> shifts the entire frontier sharply to the lower-left of <code>j-means v2</code>, C++ IVF, C++ Flat, and
+        <code>NumpyEmeans</code> across all four large-scale benchmarks.
+      </figcaption>
+    </figure>
+
+    <figure class="paper-fig">
+      <img src="assets/speedup_summary.png" alt="j-means v3 Across All 8 Benchmarks" />
+      <figcaption>
+        <strong>Figure 4 — Complete 8-Dataset Summary (Real, Synthetic &amp; Adversarial).</strong>
+        Left: Wall-clock speedups vs. C++ Flat@5 and <code>j-means v2</code> alongside hardware-independent raw MAC reduction.
+        Right: Exact FP64 held-out test MSE delta (negative = <code>j-means v3</code> lower MSE), with <code>dead = 0</code> on every run.
+      </figcaption>
+    </figure>
+
+    <h3>4.3 Out-of-Sample Inference (PSCS assign() / predict())</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Dataset (5,000 Held-Out Queries)</th>
+            <th>Exact FP32 SGEMM</th>
+            <th>j-means v3 PSCS</th>
+            <th>Speedup</th>
+            <th>Exact Recall@1</th>
+            <th>MSE Rel. Error</th>
+            <th>CS Skip Rate</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="hl-row"><td><strong>GIST-500K</strong> (d=960, k=4096, d₁=64)</td><td>63.9 ms</td><td>9.1 ms</td><td>7.0×</td><td>100.00%</td><td>0.0000%</td><td>75.2%</td></tr>
+          <tr class="hl-row"><td><strong>LLM-Outlier-100K</strong> (d=1536, k=2048, d₁=32)</td><td>47.3 ms</td><td>5.0 ms</td><td>9.4×</td><td>100.00%</td><td>0.0000%</td><td>98.9%</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2 id="dino10b">5. Discussion: Dino10B Scale &amp; GPU Portability</h2>
+    <p>
+      <strong>Comparison with Dino10B [5]:</strong>
+      <a href="https://swannbessa.github.io/blog/dino10b/" target="_blank" rel="noopener">Dino10B</a> is a 10-billion-vector
+      (<code>1024-d</code>, <code>uint8</code>, ~10.3 TB) DINOv3 patch descriptor <em>dataset</em> released alongside Meta FAIR's
+      <code>e-means</code> paper [4], where Meta ran <code>e-means</code> to cluster 10B vectors into 16M centroids in 2.5 epochs.
+    </p>
+    <ul>
+      <li>
+        <strong>On Dino10B-dimensional subsets that fit in single-node RAM (100K–50M × 1024-d):</strong>
+        <code>d = 1024</code> vision embeddings sit squarely in <code>j-means v3</code>'s strongest regime (matching our
+        <code>GIST-500K, d=960</code> and <code>LLM-Outlier, d=1536</code> benchmarks, where <code>v3</code> beats same-engine C++
+        <code>e-means-v2</code> by <strong>9×–24× wall-clock</strong> and <strong>27×–94× raw MACs</strong>).
+      </li>
+      <li>
+        <strong>At full 10B × 16M out-of-core scale (honest limitation):</strong>
+        Today's <code>jmeans v0.3.0</code> is a single-node in-RAM engine (storing <code>prev_l1</code> in RAM at <code>4 B/pt</code> =
+        40 GB for 10B points, plus disk streaming across <code>50 × 200M</code> <code>.bvecs</code> chunks). Reaching full 10.3 TB
+        Dino10B scale requires two clean engineering extensions: out-of-core chunked streaming of <code>(X, prev_l1)</code> and a
+        distributed multi-GPU port.
+      </li>
+    </ul>
+    <div class="callout info">
+      <div class="callout-title">Optional CUDA GPU Backend &amp; Roadmap for GPU v3</div>
+      <code>jmeans</code> already ships an optional PyTorch + Triton CUDA backend (<code>device="cuda"</code>, implementing <code>v2</code>)
+      verified on NVIDIA Tesla T4 against official Meta <code>TorchEmeans</code>: <strong>1.3×–2.4× faster</strong> than Meta FP16
+      (<strong>4.1×–7.2×</strong> vs. FP32-in) and completely immune to shifted narrow-cone collapse (<code>-21.7%</code> test MSE vs. Meta FP16;
+      <code>0</code> vs. <code>1014/1024</code> dead clusters vs. Meta FP32-in). Porting <code>v3</code>'s <strong>fused Triton VNL kernel</strong>
+      (loading each cluster's tiny <code>M × d</code> neighbor tile once into GPU SRAM) is the highest-leverage next milestone because
+      cutting FLOPs by <code>k / M</code> beats even flat H100 FP8/CuTe epochs.
+    </div>
+
+    <h2 id="install">6. Quick Start &amp; Drop-In Usage</h2>
+    <div class="copy-wrap">
+      <button class="copy-btn" onclick="copyCode('codeInstall', this)">Copy</button>
+      <pre class="code-block" id="codeInstall"># Install from GitHub (compiles C++17 SIMD extension automatically)
+pip install git+https://github.com/chenwainuo/jmeans.git
+
+# Recommended on multi-core Linux servers to prevent OpenMP/BLAS oversubscription
+GOMP_SPINCOUNT=0 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 python your_script.py</pre>
+    </div>
+    <div class="copy-wrap">
+      <button class="copy-btn" onclick="copyCode('codeUsage', this)">Copy</button>
+      <pre class="code-block" id="codeUsage"># 1-line drop-in replacement for: from sklearn.cluster import KMeans
+from jmeans import KMeans
+
+km = KMeans(n_clusters=2048, effort="balanced", random_state=42)
+labels = km.fit_predict(X_train)   # exact int32 labels &amp; exact FP64 inertia_
+preds  = km.predict(X_test)        # PSCS-accelerated (100% exact Recall@1 on high-d)</pre>
+    </div>
+
+    <h2 id="cite">7. Citing This Work</h2>
+    <div class="copy-wrap">
+      <button class="copy-btn" onclick="copyCode('bibBlock', this)">Copy BibTeX</button>
+      <pre class="code-block" id="bibBlock">@software{jmeans2026v3,
+  title   = {j-means v3: Breaking the O(n·k·d) Barrier in Large-Scale k-means Clustering},
+  author  = {jmeans Contributors},
+  year    = {2026},
+  version = {0.3.0},
+  url     = {https://github.com/chenwainuo/jmeans}
+}</pre>
+    </div>
+
+    <h2>References</h2>
+    <ol class="refs">
+      <li><strong>Lloyd, S. (1982).</strong> Least squares quantization in PCM. <em>IEEE Transactions on Information Theory</em>, 28(2):129–137.</li>
+      <li><strong>Arthur, D. &amp; Vassilvitskii, S. (2007).</strong> k-means++: The advantages of careful seeding. <em>SODA</em>.</li>
+      <li><strong>Bahmani, B., Moseley, B., Vattani, A., Kumar, R., &amp; Vassilvitskii, S. (2012).</strong> Scalable k-means++. <em>PVLDB</em>, 5(7).</li>
+      <li><strong>Bessa, S., Mazaré, P.-E., Szilvasy, G., Touvron, H., Picard, D., Douze, M., &amp; Jégou, H. (2026).</strong> e-means: outperforming k-means (in one-tenth the epochs). <em>arXiv:2611.09501</em>; <a href="https://e-means.github.io/" target="_blank" rel="noopener">e-means.github.io</a>.</li>
+      <li><strong>Bessa, S., Douze, M., &amp; Jégou, H. (2026).</strong> Dino10B: Nearest-Neighbor Search Dataset at 10 Billion Scale. <a href="https://swannbessa.github.io/blog/dino10b/" target="_blank" rel="noopener">swannbessa.github.io/blog/dino10b/</a>.</li>
+      <li><strong>Douze, M., Guzhva, A., Deng, C., et al. (2024).</strong> The Faiss library. <em>arXiv:2401.08281</em>.</li>
+      <li><strong>Pedregosa, F., et al. (2011).</strong> Scikit-learn: Machine Learning in Python. <em>JMLR</em>, 12:2825–2830.</li>
+    </ol>
+  </article>
+
+  <footer class="site-footer">
+    <strong>jmeans v0.3.0</strong> · Open-source under MIT License ·
+    <a href="https://github.com/chenwainuo/jmeans" target="_blank" rel="noopener">github.com/chenwainuo/jmeans</a>
+  </footer>
+
+  <!-- =========================================================================
+       LIVE IN-BROWSER 2D SIMULATOR (Real Lloyd, Real e-means, Real j-means v3)
+       ========================================================================= -->
+  <script>
+  (function() {
+    "use strict";
+
+    // Deterministic fast PRNG (Mulberry32)
+    function mulberry32(seed) {
+      let a = seed >>> 0;
+      return function() {
+        a |= 0; a = (a + 0x6D2B79F5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+    function randn(rng) {
+      let u = 0, v = 0;
+      while (u === 0) u = rng();
+      while (v === 0) v = rng();
+      return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
+    }
+
+    const PALETTE = [
+      "#1f77b4","#ff7f0e","#2ca02c","#d62728","#9467bd",
+      "#8c564b","#e377c2","#7f7f7f","#bcbd22","#17becf",
+      "#393b79","#637939","#8c6d31","#843c39","#7b4173",
+      "#0ea5e9","#f43f5e","#10b981","#f59e0b","#6366f1"
+    ];
+
+    // ---- Datasets ----
+    function buildDataset(kind, seed) {
+      const rng = mulberry32(seed);
+      const pts = [];
+      let k = 20;
+      if (kind === "archipelago") {
+        const specs = [
+          [-6.2,  4.2, 160, 0.92], [ 5.8,  4.0, 160, 0.92],
+          [-5.5, -4.4, 160, 0.88], [ 6.0, -4.2, 160, 0.92],
+          [-0.8,  5.2,  75, 0.70], [ 1.6,  2.0,  75, 0.65],
+          [-2.2,  0.6,  75, 0.68], [ 0.8, -2.5,  75, 0.68],
+          [-0.6, -5.6,  75, 0.65], [ 2.8, -0.4,  75, 0.62],
+          [-8.2,  0.4,  38, 0.44], [-8.0, -2.3,  38, 0.42],
+          [-3.4,  6.5,  38, 0.44], [ 2.7,  6.4,  38, 0.44],
+          [ 8.4,  1.2,  38, 0.44], [ 8.5, -1.6,  38, 0.42],
+          [ 3.2, -6.4,  38, 0.44], [-3.2, -6.6,  38, 0.42],
+          [-3.8,  2.6,  38, 0.44], [ 4.0,  1.6,  38, 0.42],
+        ];
+        k = specs.length;
+        for (const [cx, cy, cnt, sd] of specs) {
+          for (let i = 0; i < cnt; i++) pts.push([cx + randn(rng) * sd, cy + randn(rng) * sd]);
+        }
+      } else if (kind === "zipf") {
+        // Extreme Zipf imbalance: 3 mega-hubs + 17 rare pockets
+        const specs = [
+          [-5.0,  3.0, 320, 1.35], [ 4.8, -2.6, 290, 1.30], [ 0.2, -4.8, 220, 1.10],
+          [-8.0, -5.0,  32, 0.40], [-8.2, -1.5,  32, 0.38], [-8.0,  6.2,  32, 0.40],
+          [-2.0,  6.8,  32, 0.40], [ 2.2,  6.6,  32, 0.42], [ 6.8,  6.2,  32, 0.40],
+          [ 8.2,  3.0,  32, 0.38], [ 8.2,  0.2,  32, 0.38], [ 8.2, -6.2,  32, 0.40],
+          [ 4.2, -6.8,  32, 0.40], [-4.2, -6.8,  32, 0.40], [-1.0,  2.2,  32, 0.42],
+          [ 2.6,  3.2,  32, 0.42], [ 4.2,  1.0,  32, 0.42], [-2.8, -1.6,  32, 0.42],
+          [ 0.6, -0.4,  32, 0.42], [-6.2, -1.0,  32, 0.40],
+        ];
+        k = specs.length;
+        for (const [cx, cy, cnt, sd] of specs) {
+          for (let i = 0; i < cnt; i++) pts.push([cx + randn(rng) * sd, cy + randn(rng) * sd]);
+        }
+      } else if (kind === "rings") {
+        k = 16;
+        for (let i = 0; i < 420; i++) {
+          const th = rng() * Math.PI * 2;
+          const r = 2.6 + randn(rng) * 0.42;
+          pts.push([r * Math.cos(th), r * Math.sin(th)]);
+        }
+        for (let i = 0; i < 820; i++) {
+          const th = rng() * Math.PI * 2;
+          const r = 6.8 + randn(rng) * 0.55;
+          pts.push([r * Math.cos(th), r * Math.sin(th)]);
+        }
+        for (let i = 0; i < 160; i++) {
+          pts.push([randn(rng) * 0.55, randn(rng) * 0.55]);
+        }
+      } else {
+        // Shifted narrow cone (normalized into view box for display; elongated diagonal manifold)
+        k = 16;
+        for (let c = 0; c < 16; c++) {
+          const t = -7.6 + (15.2 * c) / 15;
+          const cy = 0.55 * t + Math.sin(c * 1.15) * 1.35;
+          const cnt = (c % 4 === 0) ? 140 : 62;
+          for (let i = 0; i < cnt; i++) {
+            pts.push([t + randn(rng) * 0.48, cy + randn(rng) * 0.45]);
+          }
+        }
+      }
+      // Fisher-Yates shuffle
+      for (let i = pts.length - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        const tmp = pts[i]; pts[i] = pts[j]; pts[j] = tmp;
+      }
+      return { X: pts, k };
+    }
+
+    function cloneC(C) { return C.map(p => [p[0], p[1]]); }
+    function d2(a, b) { const dx = a[0] - b[0], dy = a[1] - b[1]; return dx * dx + dy * dy; }
+
+    function evalAll(X, C) {
+      const n = X.length, k = C.length;
+      const lab = new Int32Array(n);
+      let sum = 0;
+      for (let i = 0; i < n; i++) {
+        let best = Infinity, bi = 0;
+        const x = X[i];
+        for (let j = 0; j < k; j++) {
+          const dist = d2(x, C[j]);
+          if (dist < best) { best = dist; bi = j; }
+        }
+        lab[i] = bi;
+        sum += best;
+      }
+      return { lab, mse: sum / n };
+    }
+
+    function randomInit(X, k, rng) {
+      const used = new Set(), C = [];
+      while (C.length < k) {
+        const idx = Math.floor(rng() * X.length);
+        if (!used.has(idx)) { used.add(idx); C.push([X[idx][0], X[idx][1]]); }
+      }
+      return C;
+    }
+
+    function clippedKMeansPP(X, k, rng) {
+      const n = X.length;
+      const C = [[X[Math.floor(rng() * n)][0], X[Math.floor(rng() * n)][1]]];
+      const minD = new Float64Array(n);
+      for (let i = 0; i < n; i++) minD[i] = d2(X[i], C[0]);
+      for (let j = 1; j < k; j++) {
+        // 98th percentile clip
+        const sorted = Array.from(minD).sort((a, b) => a - b);
+        const cap = sorted[Math.floor(0.98 * (n - 1))];
+        let tot = 0;
+        for (let i = 0; i < n; i++) tot += Math.min(minD[i], cap);
+        let r = rng() * tot, pick = 0;
+        for (let i = 0; i < n; i++) {
+          r -= Math.min(minD[i], cap);
+          if (r <= 0) { pick = i; break; }
+        }
+        const nc = [X[pick][0], X[pick][1]];
+        C.push(nc);
+        for (let i = 0; i < n; i++) {
+          const dd = d2(X[i], nc);
+          if (dd < minD[i]) minD[i] = dd;
+        }
+      }
+      return C;
+    }
+
+    // 2D principal axis (exact 2x2 symmetric covariance eigenvector)
+    function principalAxis2D(pts, mean) {
+      let sxx = 0, sxy = 0, syy = 0;
+      for (const p of pts) {
+        const dx = p[0] - mean[0], dy = p[1] - mean[1];
+        sxx += dx * dx; sxy += dx * dy; syy += dy * dy;
+      }
+      const tr = sxx + syy;
+      const diff = sxx - syy;
+      const disc = Math.sqrt(Math.max(0, diff * diff + 4 * sxy * sxy));
+      const lam1 = 0.5 * (tr + disc);
+      let vx = sxy, vy = lam1 - sxx;
+      if (Math.hypot(vx, vy) < 1e-9) { vx = 1; vy = 0; }
+      const inv = 1 / Math.hypot(vx, vy);
+      return [vx * inv, vy * inv];
+    }
+
+    // ---- Algorithm 1: Lloyd k-means ----
+    function runLloyd(X, k, seed) {
+      const rng = mulberry32(seed);
+      let C = randomInit(X, k, rng);
+      let ev = evalAll(X, C);
+      const snaps = [{ work: 0, C: cloneC(C), mse: ev.mse, phase: "Random Init", done: false, ov: "all", hi: 0 }];
+      let work = 0;
+      const nIters = 25;
+      for (let it = 1; it <= nIters; it++) {
+        work += k;
+        const sx = new Float64Array(k), sy = new Float64Array(k), cnt = new Int32Array(k);
+        for (let i = 0; i < X.length; i++) {
+          const c = ev.lab[i];
+          sx[c] += X[i][0]; sy[c] += X[i][1]; cnt[c]++;
+        }
+        for (let j = 0; j < k; j++) {
+          if (cnt[j] > 0) C[j] = [sx[j] / cnt[j], sy[j] / cnt[j]];
+        }
+        ev = evalAll(X, C);
+        snaps.push({
+          work, C: cloneC(C), mse: ev.mse,
+          phase: `Iter ${it}/${nIters}`, done: it === nIters,
+          ov: "all", hi: (it * 73) % X.length
+        });
+      }
+      return snaps;
+    }
+
+    // ---- Algorithm 2: e-means (Streaming EMA + rem_cost revival) ----
+    function runEmeans(X, k, seed) {
+      const rng = mulberry32(seed);
+      const n = X.length;
+      let C = randomInit(X, k, rng);
+      const usage = new Float64Array(k).fill(1.0);
+      const remCost = new Float64Array(k);
+      const B = Math.max(200, Math.floor(n / 6));
+      const nBatches = Math.ceil(n / B);
+      const nEpochs = 5;
+      const totalSteps = nEpochs * nBatches;
+      let ev = evalAll(X, C);
+      const snaps = [{ work: 0, C: cloneC(C), mse: ev.mse, phase: "Random Init", done: false, ov: "all_batch", hi: 0, rev: [] }];
+      let work = 0, step = 0;
+      const order = Array.from({ length: n }, (_, i) => i);
+
+      for (let ep = 1; ep <= nEpochs; ep++) {
+        for (let i = n - 1; i > 0; i--) {
+          const j = Math.floor(rng() * (i + 1));
+          const t = order[i]; order[i] = order[j]; order[j] = t;
+        }
+        for (let bi = 0; bi < nBatches; bi++) {
+          const s = bi * B, e = Math.min(n, s + B), m = e - s;
+          const bl = new Int32Array(m), bd1 = new Float64Array(m), bd2 = new Float64Array(m);
+          const sx = new Float64Array(k), sy = new Float64Array(k), cnt = new Int32Array(k);
+          const bRem = new Float64Array(k), sse = new Float64Array(k);
+          for (let r = 0; r < m; r++) {
+            const x = X[order[s + r]];
+            let d1v = Infinity, d2v = Infinity, l1 = 0;
+            for (let j = 0; j < k; j++) {
+              const dd = d2(x, C[j]);
+              if (dd < d1v) { d2v = d1v; d1v = dd; l1 = j; }
+              else if (dd < d2v) { d2v = dd; }
+            }
+            bl[r] = l1; bd1[r] = d1v; bd2[r] = d2v;
+            sx[l1] += x[0]; sy[l1] += x[1]; cnt[l1]++;
+            bRem[l1] += Math.max(0, d2v - d1v);
+            sse[l1] += d1v;
+          }
+          work += (m / n) * k;
+          const frac = step / Math.max(1, totalSteps);
+          const alpha = 0.40 * (0.15 + 0.85 * 0.5 * (1 + Math.cos(Math.PI * frac)));
+          for (let j = 0; j < k; j++) {
+            usage[j] *= (1 - alpha);
+            remCost[j] = (1 - alpha) * remCost[j] + alpha * bRem[j];
+            if (cnt[j] > 0) {
+              const mass = usage[j] + alpha * cnt[j];
+              const w = (alpha * cnt[j]) / mass;
+              C[j] = [(1 - w) * C[j][0] + w * (sx[j] / cnt[j]), (1 - w) * C[j][1] + w * (sy[j] / cnt[j])];
+              usage[j] = mass;
+            }
+          }
+          step++;
+          const rev = [];
+          if (step % 3 === 0 && step < totalSteps - 3) {
+            const rSort = Array.from(remCost).sort((a, b) => a - b);
+            const medR = rSort[Math.floor(k / 2)];
+            const cands = Array.from({ length: k }, (_, i) => i).sort((a, b) => remCost[a] - remCost[b]);
+            const donors = Array.from({ length: k }, (_, i) => i).sort((a, b) => sse[b] - sse[a]);
+            const used = new Set();
+            let di = 0;
+            for (let ci = 0; ci < Math.min(3, k); ci++) {
+              const dst = cands[ci];
+              if (remCost[dst] > 0.30 * medR || used.has(dst)) continue;
+              while (di < k && (donors[di] === dst || used.has(donors[di]) || sse[donors[di]] <= 1.4 * remCost[dst])) di++;
+              if (di >= k) break;
+              const src = donors[di++];
+              const ptsS = [];
+              for (let r = 0; r < m; r++) if (bl[r] === src) ptsS.push(X[order[s + r]]);
+              let sh = [0.25, 0.15];
+              if (ptsS.length >= 2) {
+                const ax = principalAxis2D(ptsS, C[src]);
+                let v = 0;
+                for (const p of ptsS) { const z = (p[0] - C[src][0]) * ax[0] + (p[1] - C[src][1]) * ax[1]; v += z * z; }
+                const sd = Math.max(Math.sqrt(v / ptsS.length) * 0.65, 0.25);
+                sh = [ax[0] * sd, ax[1] * sd];
+              }
+              const base = [C[src][0], C[src][1]];
+              C[dst] = [base[0] + sh[0], base[1] + sh[1]];
+              C[src] = [base[0] - sh[0], base[1] - sh[1]];
+              usage[src] *= 0.5; usage[dst] = usage[src];
+              remCost[src] *= 0.5; remCost[dst] = remCost[src];
+              used.add(dst); used.add(src); rev.push(dst);
+            }
+          }
+          if (bi === Math.floor(nBatches / 2) - 1 || bi === nBatches - 1) {
+            ev = evalAll(X, C);
+            snaps.push({
+              work, C: cloneC(C), mse: ev.mse,
+              phase: `Epoch ${ep}/${nEpochs}`, done: (ep === nEpochs && bi === nBatches - 1),
+              ov: "all_batch", hi: order[s], rev
+            });
+          }
+        }
+      }
+      return snaps;
+    }
+
+    // ---- Algorithm 3: j-means v3 (Clipped Init -> Balanced Adaptive-IVF -> VNL + Gain_1D Split) ----
+    function runJMeansV3(X, k, seed) {
+      const rng = mulberry32(seed);
+      const n = X.length;
+      let C = clippedKMeansPP(X, k, rng);
+      let ev = evalAll(X, C);
+      let work = 1.5;
+      const snaps = [{
+        work: 0, C: cloneC(C), mse: ev.mse, phase: "Clipped Init",
+        done: false, ov: "init", hi: 0, coarseC: null, nbrs: null, rev: []
+      }];
+
+      // Coarse IVF buckets (K_c = 4)
+      const Kc = 4;
+      const subX = X.filter((_, idx) => idx % 4 === 0);
+      let coarseC = clippedKMeansPP(subX, Kc, rng);
+      for (let it = 0; it < 5; it++) {
+        const sx = new Float64Array(Kc), sy = new Float64Array(Kc), cnt = new Int32Array(Kc);
+        for (const p of subX) {
+          let best = Infinity, g = 0;
+          for (let j = 0; j < Kc; j++) { const dd = d2(p, coarseC[j]); if (dd < best) { best = dd; g = j; } }
+          sx[g] += p[0]; sy[g] += p[1]; cnt[g]++;
+        }
+        for (let g = 0; g < Kc; g++) if (cnt[g] > 0) coarseC[g] = [sx[g] / cnt[g], sy[g] / cnt[g]];
+      }
+
+      const usage = new Float64Array(k).fill(1.0);
+      const prevL1 = new Int32Array(n);
+      const B = Math.max(220, Math.floor(n / 5));
+      const nBatches = Math.ceil(n / B);
+      const order = Array.from({ length: n }, (_, i) => i);
+      for (let i = n - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        const t = order[i]; order[i] = order[j]; order[j] = t;
+      }
+
+      for (let bi = 0; bi < nBatches; bi++) {
+        const s = bi * B, e = Math.min(n, s + B), m = e - s;
+        // Route centroids to coarse buckets
+        const cBkt = new Int32Array(k);
+        for (let j = 0; j < k; j++) {
+          let best = Infinity, g = 0;
+          for (let q = 0; q < Kc; q++) { const dd = d2(C[j], coarseC[q]); if (dd < best) { best = dd; g = q; } }
+          cBkt[j] = g;
+        }
+        const sx = new Float64Array(k), sy = new Float64Array(k), cnt = new Int32Array(k);
+        let checks = m * Kc;
+        for (let r = 0; r < m; r++) {
+          const qi = order[s + r], x = X[qi];
+          let d0 = Infinity, d1 = Infinity, g0 = 0, g1 = 1;
+          for (let q = 0; q < Kc; q++) {
+            const dd = d2(x, coarseC[q]);
+            if (dd < d0) { d1 = d0; g1 = g0; d0 = dd; g0 = q; }
+            else if (dd < d1) { d1 = dd; g1 = q; }
+          }
+          const probeTwo = (d1 - d0) <= 0.35 * Math.max(d0, 1e-6);
+          let best = Infinity, l1 = -1;
+          for (let j = 0; j < k; j++) {
+            if (cBkt[j] === g0 || (probeTwo && cBkt[j] === g1)) {
+              checks++;
+              const dd = d2(x, C[j]);
+              if (dd < best) { best = dd; l1 = j; }
+            }
+          }
+          if (l1 < 0) {
+            for (let j = 0; j < k; j++) {
+              checks++;
+              const dd = d2(x, C[j]);
+              if (dd < best) { best = dd; l1 = j; }
+            }
+          }
+          prevL1[qi] = l1;
+          sx[l1] += x[0]; sy[l1] += x[1]; cnt[l1]++;
+        }
+        work += checks / n;
+        const alpha = 0.45 * (0.25 + 0.75 * 0.5 * (1 + Math.cos(Math.PI * bi / nBatches)));
+        for (let j = 0; j < k; j++) {
+          usage[j] *= (1 - alpha);
+          if (cnt[j] > 0) {
+            const mass = usage[j] + alpha * cnt[j];
+            const w = (alpha * cnt[j]) / mass;
+            C[j] = [(1 - w) * C[j][0] + w * (sx[j] / cnt[j]), (1 - w) * C[j][1] + w * (sy[j] / cnt[j])];
+            usage[j] = mass;
+          }
+        }
+        if (bi === 1 || bi === 3 || bi === nBatches - 1) {
+          ev = evalAll(X, C);
+          snaps.push({
+            work, C: cloneC(C), mse: ev.mse, phase: "Adaptive-IVF",
+            done: false, ov: "ivf", hi: order[s],
+            coarseC: cloneC(coarseC), cBkt: Int32Array.from(cBkt), nbrs: null, rev: []
+          });
+        }
+      }
+
+      // Stage 2: VNL Graph Local Refinement (M = 4 local neighbors only -> O(1) in k!)
+      const M = 4;
+      function buildNbrs(CC) {
+        const res = [];
+        for (let j = 0; j < k; j++) {
+          const arr = Array.from({ length: k }, (_, q) => [q, q === j ? -1 : d2(CC[j], CC[q])]);
+          arr.sort((a, b) => a[1] - b[1]);
+          res.push(arr.slice(0, M).map(a => a[0]));
+        }
+        return res;
+      }
+
+      let nbrs = buildNbrs(C);
+      ev = evalAll(X, C);
+      snaps.push({
+        work: work + 0.5, C: cloneC(C), mse: ev.mse, phase: `VNL Graph (M=${M})`,
+        done: false, ov: "vnl", hi: order[5], coarseC: null, nbrs: nbrs.map(r => r.slice()), rev: []
+      });
+
+      for (let vit = 0; vit < 3; vit++) {
+        const newL1 = new Int32Array(n);
+        const remC = new Float64Array(k);
+        const sx = new Float64Array(k), sy = new Float64Array(k), cnt = new Int32Array(k);
+        for (let i = 0; i < n; i++) {
+          const cand = nbrs[prevL1[i]];
+          const x = X[i];
+          let d1v = Infinity, d2v = Infinity, l1 = cand[0];
+          for (let q = 0; q < cand.length; q++) {
+            const cid = cand[q], dd = d2(x, C[cid]);
+            if (dd < d1v) { d2v = d1v; d1v = dd; l1 = cid; }
+            else if (dd < d2v) { d2v = dd; }
+          }
+          newL1[i] = l1;
+          sx[l1] += x[0]; sy[l1] += x[1]; cnt[l1]++;
+          remC[l1] += Math.max(0, d2v - d1v);
+        }
+        prevL1.set(newL1);
+        work += M;
+
+        const omega = vit < 2 ? 0.25 : 0.0;
+        for (let j = 0; j < k; j++) {
+          if (cnt[j] > 0) {
+            const mx = sx[j] / cnt[j], my = sy[j] / cnt[j];
+            C[j] = [mx + omega * (mx - C[j][0]), my + omega * (my - C[j][1])];
+          }
+        }
+
+        // 1-shot exact Gain_1D profit-gated split on Pass 1 (2 settling passes remain!)
+        const rev = [];
+        if (vit === 0) {
+          const gain1d = new Float64Array(k);
+          const sAx = Array.from({ length: k }, () => [1, 0]);
+          const sMp = new Float64Array(k), sMn = new Float64Array(k);
+          for (let j = 0; j < k; j++) {
+            const ptsJ = [];
+            for (let i = 0; i < n; i++) if (prevL1[i] === j) ptsJ.push(X[i]);
+            if (ptsJ.length < 4) continue;
+            let mx = 0, my = 0;
+            for (const p of ptsJ) { mx += p[0]; my += p[1]; }
+            mx /= ptsJ.length; my /= ptsJ.length;
+            const ax = principalAxis2D(ptsJ, [mx, my]);
+            let np = 0, nn = 0, sp = 0, sn = 0;
+            for (const p of ptsJ) {
+              const z = (p[0] - mx) * ax[0] + (p[1] - my) * ax[1];
+              if (z > 0) { np++; sp += z; } else { nn++; sn += z; }
+            }
+            if (np > 0 && nn > 0) {
+              const mp = sp / np, mn = sn / nn;
+              gain1d[j] = ((np * nn) / (np + nn)) * (mp - mn) * (mp - mn);
+              sAx[j] = ax; sMp[j] = mp; sMn[j] = mn;
+            }
+          }
+          const cands = Array.from({ length: k }, (_, i) => i).sort((a, b) => remC[a] - remC[b]);
+          const donors = Array.from({ length: k }, (_, i) => i).sort((a, b) => gain1d[b] - gain1d[a]);
+          const used = new Set();
+          let di = 0;
+          for (const dst of cands) {
+            if (used.has(dst)) continue;
+            while (di < k && (donors[di] === dst || used.has(donors[di]))) di++;
+            if (di >= k) break;
+            const src = donors[di];
+            if (gain1d[src] <= 1.25 * remC[dst]) break;
+            di++;
+            const fb = nbrs[dst][1];
+            if (used.has(fb)) continue;
+            const base = [C[src][0], C[src][1]];
+            C[dst] = [base[0] + sMp[src] * sAx[src][0], base[1] + sMp[src] * sAx[src][1]];
+            C[src] = [base[0] + sMn[src] * sAx[src][0], base[1] + sMn[src] * sAx[src][1]];
+            for (let i = 0; i < n; i++) if (prevL1[i] === dst) prevL1[i] = fb;
+            used.add(dst); used.add(src); used.add(fb);
+            rev.push(dst);
+          }
+        }
+        nbrs = buildNbrs(C);
+        ev = evalAll(X, C);
+        snaps.push({
+          work, C: cloneC(C), mse: ev.mse, phase: `VNL ${vit + 1}/3`,
+          done: vit === 2, ov: "vnl", hi: order[12 * (vit + 1)],
+          coarseC: null, nbrs: nbrs.map(r => r.slice()), rev
+        });
+      }
+      return snaps;
+    }
+
+    // ---- Interpolation & Canvas Rendering ----
+    function interpSnap(snaps, w) {
+      if (w <= snaps[0].work) return { snap: snaps[0], C: snaps[0].C, done: false };
+      const last = snaps[snaps.length - 1];
+      if (w >= last.work) return { snap: last, C: last.C, done: true };
+      for (let i = 0; i < snaps.length - 1; i++) {
+        const s0 = snaps[i], s1 = snaps[i + 1];
+        if (w >= s0.work && w <= s1.work) {
+          const t = (w - s0.work) / Math.max(1e-6, s1.work - s0.work);
+          const C = s0.C.map((p0, j) => {
+            const p1 = s1.C[j];
+            if (Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) > 3.2) return t > 0.5 ? p1 : p0;
+            return [p0[0] + t * (p1[0] - p0[0]), p0[1] + t * (p1[1] - p0[1])];
+          });
+          return { snap: t >= 0.5 ? s1 : s0, C, done: false };
+        }
+      }
+      return { snap: last, C: last.C, done: true };
+    }
+
+    const BOUND = 10.4;
+    function toPx(pt, sz) {
+      return [((pt[0] + BOUND) / (2 * BOUND)) * sz, ((BOUND - pt[1]) / (2 * BOUND)) * sz];
+    }
+
+    function drawVoronoiBg(ctx, C, sz) {
+      // Crisp lightweight Voronoi boundary detection on an 80x80 grid
+      const res = 80;
+      const cell = sz / res;
+      const grid = new Int16Array(res * res);
+      for (let gy = 0; gy < res; gy++) {
+        const y = BOUND - ((gy + 0.5) / res) * (2 * BOUND);
+        for (let gx = 0; gx < res; gx++) {
+          const x = -BOUND + ((gx + 0.5) / res) * (2 * BOUND);
+          let best = Infinity, bi = 0;
+          for (let j = 0; j < C.length; j++) {
+            const dx = x - C[j][0], dy = y - C[j][1];
+            const dd = dx * dx + dy * dy;
+            if (dd < best) { best = dd; bi = j; }
+          }
+          grid[gy * res + gx] = bi;
+        }
+      }
+      ctx.strokeStyle = "#e2e8f0";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let gy = 0; gy < res - 1; gy++) {
+        for (let gx = 0; gx < res - 1; gx++) {
+          const c = grid[gy * res + gx];
+          if (grid[gy * res + gx + 1] !== c) {
+            const px = (gx + 1) * cell;
+            ctx.moveTo(px, gy * cell); ctx.lineTo(px, (gy + 1) * cell);
+          }
+          if (grid[(gy + 1) * res + gx] !== c) {
+            const py = (gy + 1) * cell;
+            ctx.moveTo(gx * cell, py); ctx.lineTo((gx + 1) * cell, py);
+          }
+        }
+      }
+      ctx.stroke();
+    }
+
+    function drawCoarseBg(ctx, cC, sz) {
+      const res = 72, cell = sz / res;
+      const grid = new Int8Array(res * res);
+      for (let gy = 0; gy < res; gy++) {
+        const y = BOUND - ((gy + 0.5) / res) * (2 * BOUND);
+        for (let gx = 0; gx < res; gx++) {
+          const x = -BOUND + ((gx + 0.5) / res) * (2 * BOUND);
+          let best = Infinity, bi = 0;
+          for (let j = 0; j < cC.length; j++) {
+            const dx = x - cC[j][0], dy = y - cC[j][1];
+            const dd = dx * dx + dy * dy;
+            if (dd < best) { best = dd; bi = j; }
+          }
+          grid[gy * res + gx] = bi;
+        }
+      }
+      ctx.save();
+      ctx.strokeStyle = "#0284c7";
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      for (let gy = 0; gy < res - 1; gy++) {
+        for (let gx = 0; gx < res - 1; gx++) {
+          const c = grid[gy * res + gx];
+          if (grid[gy * res + gx + 1] !== c) {
+            const px = (gx + 1) * cell;
+            ctx.moveTo(px, gy * cell); ctx.lineTo(px, (gy + 1) * cell);
+          }
+          if (grid[(gy + 1) * res + gx] !== c) {
+            const py = (gy + 1) * cell;
+            ctx.moveTo(gx * cell, py); ctx.lineTo((gx + 1) * cell, py);
+          }
+        }
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function renderPanel(canvas, wrapEl, phaseEl, mseEl, badgeEl, X, snaps, w, accent, doneCls, showOverlay) {
+      const ctx = canvas.getContext("2d");
+      const sz = canvas.width;
+      ctx.clearRect(0, 0, sz, sz);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, sz, sz);
+
+      const { snap, C, done } = interpSnap(snaps, w);
+      const ev = evalAll(X, C);
+
+      drawVoronoiBg(ctx, C, sz);
+
+      // Draw colored points
+      for (let i = 0; i < X.length; i++) {
+        const [px, py] = toPx(X[i], sz);
+        ctx.fillStyle = PALETTE[ev.lab[i] % PALETTE.length];
+        ctx.globalAlpha = 0.56;
+        ctx.beginPath();
+        ctx.arc(px, py, 2.0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1.0;
+
+      // Overlays
+      if (showOverlay) {
+        const hi = X[snap.hi % X.length];
+        const [hx, hy] = toPx(hi, sz);
+        if (!done && (snap.ov === "all" || snap.ov === "all_batch")) {
+          ctx.strokeStyle = snap.ov === "all" ? "rgba(220,38,38,0.34)" : "rgba(217,119,6,0.36)";
+          ctx.lineWidth = 1.0;
+          ctx.beginPath();
+          for (let j = 0; j < C.length; j++) {
+            const [cx, cy] = toPx(C[j], sz);
+            ctx.moveTo(hx, hy); ctx.lineTo(cx, cy);
+          }
+          ctx.stroke();
+          ctx.fillStyle = "#0f172a";
+          ctx.fillRect(hx - 3.5, hy - 3.5, 7, 7);
+        } else if (!done && snap.ov === "ivf" && snap.coarseC) {
+          drawCoarseBg(ctx, snap.coarseC, sz);
+          let bestG = 0, bestD = Infinity;
+          for (let q = 0; q < snap.coarseC.length; q++) {
+            const dd = d2(hi, snap.coarseC[q]);
+            if (dd < bestD) { bestD = dd; bestG = q; }
+          }
+          ctx.strokeStyle = "rgba(2,132,199,0.75)";
+          ctx.lineWidth = 1.3;
+          ctx.beginPath();
+          for (let j = 0; j < C.length; j++) {
+            if (snap.cBkt[j] === bestG) {
+              const [cx, cy] = toPx(C[j], sz);
+              ctx.moveTo(hx, hy); ctx.lineTo(cx, cy);
+            }
+          }
+          ctx.stroke();
+          ctx.fillStyle = "#0284c7";
+          ctx.fillRect(hx - 3.5, hy - 3.5, 7, 7);
+        } else if (snap.ov === "vnl" && snap.nbrs) {
+          ctx.strokeStyle = done ? "rgba(5,150,105,0.28)" : "rgba(5,150,105,0.52)";
+          ctx.lineWidth = done ? 1.0 : 1.35;
+          ctx.beginPath();
+          for (let j = 0; j < C.length; j++) {
+            const [x0, y0] = toPx(C[j], sz);
+            for (let q = 1; q < snap.nbrs[j].length; q++) {
+              const nb = snap.nbrs[j][q];
+              if (nb > j) {
+                const [x1, y1] = toPx(C[nb], sz);
+                ctx.moveTo(x0, y0); ctx.lineTo(x1, y1);
+              }
+            }
+          }
+          ctx.stroke();
+        }
+        // Revival highlight rings
+        if (!done && snap.rev && snap.rev.length) {
+          ctx.save();
+          ctx.strokeStyle = accent;
+          ctx.lineWidth = 2.2;
+          ctx.setLineDash([4, 3]);
+          for (const rj of snap.rev) {
+            const [cx, cy] = toPx(C[rj], sz);
+            ctx.beginPath();
+            ctx.arc(cx, cy, 11, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+      }
+
+      // Centroids
+      for (let j = 0; j < C.length; j++) {
+        const [cx, cy] = toPx(C[j], sz);
+        ctx.fillStyle = PALETTE[j % PALETTE.length];
+        ctx.strokeStyle = "#0f172a";
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 4.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.arc(cx, cy, 1.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // HUD state
+      wrapEl.className = "canvas-wrap" + (done ? (" " + doneCls) : "");
+      const wUsed = Math.min(w, snaps[snaps.length - 1].work);
+      phaseEl.textContent = done ? `✓ Done (${wUsed.toFixed(0)} chk)` : `${snap.phase} (${wUsed.toFixed(0)})`;
+      mseEl.textContent = ev.mse.toFixed(3);
+      if (done) {
+        badgeEl.textContent = `✓ ${wUsed.toFixed(0)} chk/pt`;
+      } else {
+        badgeEl.textContent = snap.ov === "vnl" ? "VNL M=4" : (snap.ov === "ivf" ? "IVF" : `O(n·${C.length})`);
+      }
+      return ev.mse;
+    }
+
+    function renderLossChart(canvas, sL, sE, sV, w, wMax) {
+      const ctx = canvas.getContext("2d");
+      const sz = canvas.width;
+      ctx.clearRect(0, 0, sz, sz);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, sz, sz);
+
+      const pad = { l: 42, r: 14, t: 18, b: 32 };
+      const pw = sz - pad.l - pad.r, ph = sz - pad.t - pad.b;
+
+      const allM = [...sL, ...sE, ...sV].map(s => s.mse);
+      const yMin = Math.min(...allM) * 0.90;
+      const yMax = Math.min(Math.max(...allM) * 1.04, yMin * 4.2);
+
+      // Log-ish X mapping (sqrt scale shows 0..30 AND 100..500 cleanly without cramming!)
+      const xOf = val => pad.l + (Math.sqrt(Math.max(0, val)) / Math.sqrt(wMax)) * pw;
+      const yOf = val => pad.t + (1 - Math.max(0, Math.min(1, (val - yMin) / Math.max(1e-6, yMax - yMin)))) * ph;
+
+      // Grid lines
+      ctx.strokeStyle = "#f1f5f9";
+      ctx.lineWidth = 1;
+      for (let i = 0; i <= 4; i++) {
+        const y = pad.t + (ph * i) / 4;
+        ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(pad.l + pw, y); ctx.stroke();
+      }
+      const xTicks = [0, 25, 100, 250, Math.round(wMax)];
+      ctx.fillStyle = "#64748b";
+      ctx.font = "10px 'JetBrains Mono', monospace";
+      ctx.textAlign = "center";
+      for (const xt of xTicks) {
+        const x = xOf(xt);
+        ctx.beginPath(); ctx.moveTo(x, pad.t); ctx.lineTo(x, pad.t + ph); ctx.stroke();
+        ctx.fillText(String(xt), x, sz - 14);
+      }
+      ctx.textAlign = "right";
+      for (let i = 0; i <= 4; i++) {
+        const val = yMax - ((yMax - yMin) * i) / 4;
+        ctx.fillText(val.toFixed(1), pad.l - 5, pad.t + (ph * i) / 4 + 3);
+      }
+
+      // Axis labels
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#475569";
+      ctx.font = "10px 'Inter', sans-serif";
+      ctx.fillText("Distance checks / point (√ scale)", pad.l + pw / 2, sz - 2);
+
+      // Draw curves
+      function drawCurve(snaps, color, lw) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = lw;
+        ctx.beginPath();
+        let started = false;
+        for (const s of snaps) {
+          if (s.work > w && started) break;
+          const x = xOf(Math.min(s.work, w)), y = yOf(s.mse);
+          if (!started) { ctx.moveTo(x, y); started = true; } else { ctx.lineTo(x, y); }
+        }
+        const cur = interpSnap(snaps, w);
+        const cx = xOf(Math.min(w, snaps[snaps.length - 1].work)), cy = yOf(cur.snap.mse);
+        if (started) ctx.lineTo(cx, cy);
+        ctx.stroke();
+
+        // Dot at current head
+        ctx.fillStyle = color;
+        ctx.beginPath(); ctx.arc(cx, cy, 4, 0, Math.PI * 2); ctx.fill();
+      }
+
+      // Faint full reference ghost lines
+      ctx.globalAlpha = 0.22;
+      for (const [sn, col] of [[sL, "#dc2626"], [sE, "#d97706"], [sV, "#059669"]]) {
+        ctx.strokeStyle = col; ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        sn.forEach((s, idx) => {
+          const x = xOf(s.work), y = yOf(s.mse);
+          if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1.0;
+
+      // Vertical playhead
+      const px = xOf(Math.min(w, wMax));
+      ctx.strokeStyle = "rgba(15,23,42,0.22)";
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath(); ctx.moveTo(px, pad.t); ctx.lineTo(px, pad.t + ph); ctx.stroke();
+      ctx.setLineDash([]);
+
+      drawCurve(sL, "#dc2626", 2.0);
+      drawCurve(sE, "#d97706", 2.1);
+      drawCurve(sV, "#059669", 2.8);
+
+      // Compact legend
+      const lx = pad.l + pw - 96, ly = pad.t + 8;
+      ctx.fillStyle = "rgba(255,255,255,0.92)";
+      ctx.fillRect(lx - 4, ly - 4, 98, 48);
+      ctx.strokeStyle = "#e2e8f0"; ctx.lineWidth = 1;
+      ctx.strokeRect(lx - 4, ly - 4, 98, 48);
+      const items = [["j-means v3", "#059669"], ["e-means", "#d97706"], ["Lloyd", "#dc2626"]];
+      ctx.font = "bold 10.5px 'Inter', sans-serif";
+      ctx.textAlign = "left";
+      items.forEach(([nm, col], i) => {
+        ctx.fillStyle = col;
+        ctx.fillRect(lx + 2, ly + 4 + i * 14, 10, 3);
+        ctx.fillStyle = "#1e293b";
+        ctx.fillText(nm, lx + 17, ly + 9 + i * 14);
+      });
+    }
+
+    // ---- Controller State ----
+    let currentDs = "archipelago";
+    let currentSeed = 13;
+    let sim = null;
+    let curW = 0;
+    let playing = true;
+    let pauseHold = 0;
+    let lastTs = null;
+
+    const el = {
+      cvL: document.getElementById("cvLloyd"),
+      cvE: document.getElementById("cvEmeans"),
+      cvV: document.getElementById("cvV3"),
+      cvLoss: document.getElementById("cvLoss"),
+      wL: document.getElementById("wrapLloyd"),
+      wE: document.getElementById("wrapEmeans"),
+      wV: document.getElementById("wrapV3"),
+      pL: document.getElementById("phaseLloyd"),
+      pE: document.getElementById("phaseEmeans"),
+      pV: document.getElementById("phaseV3"),
+      mL: document.getElementById("mseLloyd"),
+      mE: document.getElementById("mseEmeans"),
+      mV: document.getElementById("mseV3"),
+      bL: document.getElementById("badgeLloyd"),
+      bE: document.getElementById("badgeEmeans"),
+      bV: document.getElementById("badgeV3"),
+      slider: document.getElementById("workSlider"),
+      workLbl: document.getElementById("workLabel"),
+      gearLbl: document.getElementById("gearLabel"),
+      btnPlay: document.getElementById("btnPlay"),
+      btnReseed: document.getElementById("btnReseed"),
+      chkOverlay: document.getElementById("chkOverlay"),
+      speedSum: document.getElementById("speedSummary"),
+      workRatio: document.getElementById("workRatio"),
+    };
+
+    function initSim() {
+      const { X, k } = buildDataset(currentDs, currentSeed);
+      const sL = runLloyd(X, k, currentSeed);
+      const sE = runEmeans(X, k, currentSeed);
+      const sV = runJMeansV3(X, k, currentSeed);
+      const wMax = sL[sL.length - 1].work;
+      sim = { X, k, sL, sE, sV, wMax };
+      el.slider.max = String(wMax);
+      curW = 0;
+      pauseHold = 0;
+      const wV = sV[sV.length - 1].work;
+      const wE = sE[sE.length - 1].work;
+      el.speedSum.textContent = `v3: ${(wMax / wV).toFixed(0)}× vs Lloyd`;
+      el.workRatio.textContent = `${(wE / wV).toFixed(1)}× vs e-means`;
+      drawFrame();
+    }
+
+    function drawFrame() {
+      if (!sim) return;
+      const showOv = el.chkOverlay.checked;
+      renderPanel(el.cvL, el.wL, el.pL, el.mL, el.bL, sim.X, sim.sL, curW, "#dc2626", "done-crimson", showOv);
+      renderPanel(el.cvE, el.wE, el.pE, el.mE, el.bE, sim.X, sim.sE, curW, "#d97706", "done-amber", showOv);
+      renderPanel(el.cvV, el.wV, el.pV, el.mV, el.bV, sim.X, sim.sV, curW, "#059669", "done-emerald", showOv);
+      renderLossChart(el.cvLoss, sim.sL, sim.sE, sim.sV, curW, sim.wMax);
+      el.slider.value = String(curW);
+      el.workLbl.textContent = `${curW.toFixed(0)} checks/pt`;
+    }
+
+    function tick(ts) {
+      if (lastTs === null) lastTs = ts;
+      const dt = Math.min(0.06, (ts - lastTs) / 1000);
+      lastTs = ts;
+      if (playing && sim) {
+        if (pauseHold > 0) {
+          pauseHold -= dt;
+        } else {
+          const wV = sim.sV[sim.sV.length - 1].work;
+          const wE = sim.sE[sim.sE.length - 1].work;
+          let rate = 6.5;
+          if (curW < wV + 2) {
+            rate = 6.5;
+            el.gearLbl.textContent = "1× detail";
+          } else if (curW < wE + 4) {
+            rate = 28;
+            el.gearLbl.textContent = "4× speed";
+          } else {
+            rate = 115;
+            el.gearLbl.textContent = "16× fast-fwd";
+          }
+          const prevW = curW;
+          curW += rate * dt;
+          if (prevW < wV && curW >= wV) {
+            curW = wV;
+            pauseHold = 0.9; // beat so viewer notices v3 converged!
+            el.gearLbl.textContent = "★ j-means v3 converged!";
+          } else if (curW >= sim.wMax) {
+            curW = sim.wMax;
+            pauseHold = 2.6;
+            el.gearLbl.textContent = "complete (looping)";
+            setTimeout(() => { if (playing && curW >= sim.wMax) curW = 0; }, 2550);
+          }
+          drawFrame();
+        }
+      }
+      requestAnimationFrame(tick);
+    }
+
+    el.btnPlay.addEventListener("click", () => {
+      playing = !playing;
+      el.btnPlay.textContent = playing ? "⏸" : "▶";
+      if (playing && sim && curW >= sim.wMax) curW = 0;
+    });
+    el.slider.addEventListener("input", () => {
+      playing = false;
+      el.btnPlay.textContent = "▶";
+      curW = parseFloat(el.slider.value);
+      el.gearLbl.textContent = "manual scrub";
+      drawFrame();
+    });
+    el.chkOverlay.addEventListener("change", drawFrame);
+    el.btnReseed.addEventListener("click", () => {
+      currentSeed = (currentSeed * 1664525 + 1013904223) % 10000;
+      playing = true;
+      el.btnPlay.textContent = "⏸";
+      initSim();
+    });
+    document.querySelectorAll("#dsButtons .ds-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#dsButtons .ds-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        currentDs = btn.dataset.ds;
+        currentSeed = 13;
+        playing = true;
+        el.btnPlay.textContent = "⏸";
+        initSim();
+      });
+    });
+
+    initSim();
+    requestAnimationFrame(tick);
+  })();
+
+  function copyCode(id, btn) {
+    const txt = document.getElementById(id).innerText;
+    navigator.clipboard.writeText(txt).then(() => {
+      const old = btn.textContent;
+      btn.textContent = "Copied!";
+      setTimeout(() => { btn.textContent = old; }, 1400);
+    });
+  }
+  </script>
+</body>
+</html>

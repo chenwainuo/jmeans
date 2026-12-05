@@ -1,6 +1,7 @@
 # `jmeans`
 
 [![Version](https://img.shields.io/badge/version-0.3.0-blue.svg)](https://github.com/chenwainuo/jmeans)
+[![Interactive Paper](https://img.shields.io/badge/paper-Interactive_Playground_%26_Report-059669.svg)](https://chenwainuo.github.io/jmeans/)
 [![Python](https://img.shields.io/badge/python-3.9%2B-3776AB.svg)](https://github.com/chenwainuo/jmeans)
 [![scikit-learn](https://img.shields.io/badge/sklearn_check__estimator-51%2F51_passed-F7931E.svg)](tests/test_sklearn_dropin.py)
 [![SIMD](https://img.shields.io/badge/CPU-AVX--512_VNNI_%7C_AVX2_%7C_Scalar-0071C5.svg)](jmeans/_csrc/jmeans_kernels.cpp)
@@ -8,6 +9,8 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 **`jmeans` (`v0.3.0`) is an open-source, 1-line drop-in replacement for `sklearn.cluster.KMeans` powered by the `j-means v3` algorithmic engine.**
+
+> **Interactive Research Paper & Live Browser Playground:** [**https://chenwainuo.github.io/jmeans/**](https://chenwainuo.github.io/jmeans/) — try `Lloyd k-means` vs. `e-means` vs. `j-means v3` live in your browser, explore the algorithm, and print/save as PDF.
 
 ![How k-means, e-means & j-means v3 Sort Clusters Step-by-Step](benchmarks/figures/clustering_steps.gif)
 
