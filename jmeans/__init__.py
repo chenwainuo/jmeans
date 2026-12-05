@@ -3,7 +3,7 @@
 from .jmeans import JMeans
 from .sklearn_api import KMeans
 
-__version__ = "0.3.1"
+__version__ = "0.3.2"
 __all__ = ["KMeans", "JMeans", "__version__"]
 
 

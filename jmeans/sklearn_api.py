@@ -367,24 +367,22 @@ class KMeans(TransformerMixin, ClusterMixin, BaseEstimator):
 
         centers_out = np.ascontiguousarray(centers_f64, dtype=out_dtype)
         if pscs_jm is not None and n_samples * self.n_clusters > 2_000_000:
-            # Fast PSCS labeling (4x-40x fewer FLOPs!) + exact centered FP64 inertia
+            # 100% mathematically exact all-k PSCS labeling + fused exact FP64 inertia!
             req_threads = _resolve_n_jobs(self.n_jobs)
             if req_threads is not None:
                 _native.set_num_threads(req_threads)
             try:
-                _, lbl_i64 = pscs_jm.assign(X_val)
+                st = pscs_jm._pscs_state
+                lbl_i32, _, pscs_info = _native.pscs_exact_assign(
+                    X_val, st["mu"], st["P"],
+                    pscs_jm.centroids, st["C_par"], st["c_perp"],
+                    compute_dists=False, compute_sse=True,
+                )
             finally:
                 if req_threads is not None:
                     _native.set_num_threads(0)
-            labels = lbl_i64.astype(np.int32)
-            mu64 = np.mean(centers_f64, axis=0, dtype=np.float64)
-            c64 = centers_f64 - mu64
-            total_sse = 0.0
-            for i0 in range(0, n_samples, 8192):
-                i1 = min(i0 + 8192, n_samples)
-                diff = (X_val[i0:i1].astype(np.float64) - mu64) - c64[labels[i0:i1]]
-                total_sse += float(np.sum(diff * diff, dtype=np.float64))
-            inertia = max(0.0, total_sse)
+            labels = lbl_i32
+            inertia = max(0.0, float(pscs_info["sse"]))
         else:
             labels, inertia = _exact_assign_f64_cpu(X_val, centers_out)
 
@@ -423,8 +421,13 @@ class KMeans(TransformerMixin, ClusterMixin, BaseEstimator):
                 and self.cluster_centers_.shape == pscs_jm.centroids.shape
                 and np.array_equal(self.cluster_centers_, pscs_jm.centroids)
             ):
-                _, lbl_i64 = pscs_jm.assign(X_val)
-                return lbl_i64.astype(np.int32)
+                st = pscs_jm._pscs_state
+                lbl_i32, _, _ = _native.pscs_exact_assign(
+                    X_val, st["mu"], st["P"],
+                    pscs_jm.centroids, st["C_par"], st["c_perp"],
+                    compute_dists=False, compute_sse=False,
+                )
+                return lbl_i32
             labels, _ = _exact_assign_f64_cpu(X_val, self.cluster_centers_, compute_sse=False)
             return labels
         finally:
@@ -469,6 +472,21 @@ class KMeans(TransformerMixin, ClusterMixin, BaseEstimator):
         if req_threads is not None:
             _native.set_num_threads(req_threads)
         try:
+            pscs_jm = getattr(self, "_pscs_jm_", None)
+            if (
+                pscs_jm is not None
+                and X_val.dtype == np.float32
+                and len(X_val) * self.n_clusters >= 65536
+                and self.cluster_centers_.shape == pscs_jm.centroids.shape
+                and np.array_equal(self.cluster_centers_, pscs_jm.centroids)
+            ):
+                st = pscs_jm._pscs_state
+                _, _, pscs_info = _native.pscs_exact_assign(
+                    X_val, st["mu"], st["P"],
+                    pscs_jm.centroids, st["C_par"], st["c_perp"],
+                    compute_dists=False, compute_sse=True,
+                )
+                return -float(pscs_info["sse"])
             _, sse = _exact_assign_f64_cpu(X_val, self.cluster_centers_)
             return -float(sse)
         finally:

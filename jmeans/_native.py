@@ -243,6 +243,16 @@ def get_lib(lib_path=None):
     ]
     lib.jm_pscs_assign.restype = ctypes.c_int
 
+    lib.jm_pscs_exact_assign.argtypes = [
+        c_f32_p, c_f32_p, c_f32_p,
+        ctypes.c_int64, ctypes.c_int, ctypes.c_int,
+        c_f32_p, c_f32_p, c_f32_p,
+        ctypes.c_int32,
+        c_i32_p, c_f32_p, c_f64_p,
+        c_i64_p, c_i64_p, c_i64_p,
+    ]
+    lib.jm_pscs_exact_assign.restype = ctypes.c_int
+
     lib.jm_jmeans_v3_pscs_epoch.argtypes = [
         c_f32_p, c_f32_p, c_f32_p, c_f32_p, c_u8_p, c_f32_p, c_f32_p, c_f32_p, c_f32_p,
         ctypes.c_int64, ctypes.c_int, ctypes.c_int, ctypes.c_int,
@@ -710,6 +720,50 @@ def pscs_assign(
         "cs_checked": int(cs_checked.value),
     }
     return (l1, d1_out, l2, d2_out, info) if need_top2 else (l1, d1_out, info)
+
+
+def pscs_exact_assign(
+    x, mu, P, C_orig, C_par, c_perp_norm,
+    compute_dists=True, compute_sse=False,
+):
+    """100.000% mathematically exact all-k PSCS assignment (zero shortlist approximation)."""
+    x = np.ascontiguousarray(x, dtype=np.float32)
+    mu_c = None if mu is None else np.ascontiguousarray(mu, dtype=np.float32)
+    P = np.ascontiguousarray(P, dtype=np.float32)
+    C_orig = np.ascontiguousarray(C_orig, dtype=np.float32)
+    C_par = np.ascontiguousarray(C_par, dtype=np.float32)
+    c_perp_norm = np.ascontiguousarray(c_perp_norm, dtype=np.float32)
+    n, d = x.shape
+    d1 = P.shape[1]
+    k = C_orig.shape[0]
+    l1 = np.empty(n, dtype=np.int32)
+    d1_out = np.empty(n, dtype=np.float32) if compute_dists else None
+    sse = ctypes.c_double(0.0)
+    fp32_macs = ctypes.c_int64(0)
+    cs_skipped = ctypes.c_int64(0)
+    cs_checked = ctypes.c_int64(0)
+    _check_rc(
+        get_lib().jm_pscs_exact_assign(
+            _f32_p(x), _f32_p(mu_c), _f32_p(P),
+            n, d, d1,
+            _f32_p(C_orig), _f32_p(C_par), _f32_p(c_perp_norm),
+            k,
+            _i32_p(l1),
+            _f32_p(d1_out),
+            ctypes.byref(sse) if compute_sse else None,
+            ctypes.byref(fp32_macs),
+            ctypes.byref(cs_skipped),
+            ctypes.byref(cs_checked),
+        ),
+        "jm_pscs_exact_assign",
+    )
+    info = {
+        "fp32_macs": int(fp32_macs.value),
+        "cs_skipped": int(cs_skipped.value),
+        "cs_checked": int(cs_checked.value),
+        "sse": float(sse.value) if compute_sse else 0.0,
+    }
+    return l1, d1_out, info
 
 
 def jmeans_v3_pscs_epoch(

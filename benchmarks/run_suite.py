@@ -143,24 +143,30 @@ def run_benchmark_suite():
             if jm_bal._pscs_state is not None:
                 import time as _time
                 set_all_threads(T_PAR)
-                t0 = _time.perf_counter()
-                d_ex, l_ex = jm_bal.assign(xte, exact=True)
-                dt_ex = _time.perf_counter() - t0
-                t1 = _time.perf_counter()
-                d_ps, l_ps = jm_bal.assign(xte, exact=False)
-                dt_ps = _time.perf_counter() - t1
                 st_p = jm_bal._pscs_state
-                _, _, pinfo = _native.pscs_assign(
-                    xte, st_p["mu"], st_p["P"], st_p["signs_par"],
-                    st_p["C_cent"], st_p["C_par"], st_p["c_perp"],
-                    st_p["qc_par"], st_p["cn_par"], st_p["sc_par"], st_p["bc_par"],
-                    M_shortlist=st_p["M_assign"],
-                    coarse_G_par=st_p["coarse_G_par"],
-                    coarse_G_par_norms=st_p["coarse_G_par_norms"],
-                    L_ivf=st_p["L_ivf"],
-                    adaptive_rho=st_p["adaptive_rho"],
-                    need_top2=False,
+                l_f64, sse_f64 = _native.exact_assign_centered(
+                    xte.astype(np.float64), jm_bal.centroids.astype(np.float64), compute_sse=True
                 )
+                # Warmup both paths, then take 5-run median
+                _native.exact_assign_centered(xte, jm_bal.centroids, compute_sse=False)
+                _native.pscs_exact_assign(
+                    xte, st_p["mu"], st_p["P"], jm_bal.centroids, st_p["C_par"], st_p["c_perp"],
+                    compute_dists=False, compute_sse=False,
+                )
+                t_ex_runs, t_ps_runs = [], []
+                for _ in range(5):
+                    t0 = _time.perf_counter()
+                    l_ex, _ = _native.exact_assign_centered(xte, jm_bal.centroids, compute_sse=False)
+                    t_ex_runs.append(_time.perf_counter() - t0)
+                    t1 = _time.perf_counter()
+                    l_ps, _, pinfo = _native.pscs_exact_assign(
+                        xte, st_p["mu"], st_p["P"], jm_bal.centroids, st_p["C_par"], st_p["c_perp"],
+                        compute_dists=False, compute_sse=True,
+                    )
+                    t_ps_runs.append(_time.perf_counter() - t1)
+                dt_ex = float(np.median(t_ex_runs))
+                dt_ps = float(np.median(t_ps_runs))
+                total_pairs = int(len(xte)) * int(k)
                 results["pscs_assign"][name] = {
                     "n_query": int(len(xte)),
                     "d": int(d),
@@ -169,17 +175,21 @@ def run_benchmark_suite():
                     "exact_ms": float(dt_ex * 1000.0),
                     "pscs_ms": float(dt_ps * 1000.0),
                     "speedup": float(dt_ex / max(dt_ps, 1e-9)),
-                    "recall_at_1": float(np.mean(l_ps == l_ex)),
-                    "mse_rel_err": float(np.mean(d_ps) / max(np.mean(d_ex), 1e-12) - 1.0),
-                    "cs_skip_rate": float(pinfo["cs_skipped"] / max(1, pinfo["cs_checked"])),
+                    "recall_at_1": float(np.mean(l_ps == l_f64)),
+                    "mismatches_vs_fp64": int(np.sum(l_ps != l_f64)),
+                    "mse_rel_err": float(abs(pinfo["sse"] - sse_f64) / max(sse_f64, 1e-30)),
+                    "cs_skip_rate": float(pinfo["cs_skipped"] / max(1, total_pairs)),
+                    "avg_full_evals": float(pinfo["cs_checked"] / max(1, len(xte))),
                     "exact_fp32_macs": int(len(xte) * k * d),
                     "pscs_fp32_macs": int(pinfo["fp32_macs"]),
-                    "pscs_int8_macs": int(pinfo["int8_macs"]),
+                    "pscs_int8_macs": 0,
+                    "flop_reduction": float((len(xte) * k * d) / max(1, pinfo["fp32_macs"])),
                 }
                 pa = results["pscs_assign"][name]
                 print(
-                    f"  [PSCS assign xte={pa['n_query']}]: {pa['pscs_ms']:.1f}ms vs {pa['exact_ms']:.1f}ms "
-                    f"({pa['speedup']:.2f}x) | R@1={100*pa['recall_at_1']:.2f}% CS-skip={100*pa['cs_skip_rate']:.1f}%",
+                    f"  [Exact PSCS assign xte={pa['n_query']}]: {pa['pscs_ms']:.1f}ms vs {pa['exact_ms']:.1f}ms "
+                    f"({pa['speedup']:.2f}x) | R@1={100*pa['recall_at_1']:.4f}% ({pa['mismatches_vs_fp64']} miss vs FP64) "
+                    f"Pruned={100*pa['cs_skip_rate']:.2f}% ({pa['avg_full_evals']:.2f}/{k} full-d, {pa['flop_reduction']:.1f}x FLOPs)",
                     flush=True,
                 )
             OUT_JSON.write_text(json.dumps(results, indent=2))

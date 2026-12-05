@@ -276,28 +276,45 @@ def test_v3_block32_pscs_vnl_and_balanced_ivf():
     assert np.mean(vl1 == ref_l1) >= 0.94
     assert np.all(vl1 != vl2)
 
-    # 2. PSCS exact Pythagorean & Cauchy-Schwarz pruning on high-d structured data
+    # 2. 100% Mathematically Exact All-k PSCS pruning on high-d structured + adversarial data
     xtr, xte = generate_synthetic("llm_outlier", 4000, 512, k=128, n_test=500, seed=11)
     jm = JMeans(512, 128, effort="balanced", seed=42, n_threads=8)
     c, _ = jm.train(xtr)
     assert jm.stats["use_vnl"] is True
     assert jm.stats["use_pscs_assign"] is True
+    ref_f64_l1, ref_f64_sse = _native.exact_assign_centered(
+        xte.astype(np.float64), c.astype(np.float64), compute_sse=True
+    )
     d_ex, l_ex = jm.assign(xte, exact=True)
     d_ps, l_ps = jm.assign(xte, exact=False)
-    assert np.mean(l_ps == l_ex) >= 0.99
-    assert np.mean(d_ps) <= np.mean(d_ex) * 1.002
+    assert np.array_equal(l_ps, ref_f64_l1), "Exact all-k PSCS must match FP64 brute force 100.000%"
+    assert np.allclose(np.mean(d_ps), np.mean(d_ex), rtol=1e-5)
 
-    # Verify PSCS C++ counter reports genuine Cauchy-Schwarz skips
+    # Verify Exact All-k PSCS C++ counter reports >95% mathematically pruned full-d evals & exact FP64 SSE
     st = jm._pscs_state
-    l1_p, d1_p, info_p = _native.pscs_assign(
-        xte, st["mu"], st["P"], st["signs_par"],
-        st["C_cent"], st["C_par"], st["c_perp"],
-        st["qc_par"], st["cn_par"], st["sc_par"], st["bc_par"],
-        M_shortlist=24, need_top2=False,
+    l1_p, d1_p, info_p = _native.pscs_exact_assign(
+        xte, st["mu"], st["P"],
+        jm.centroids, st["C_par"], st["c_perp"],
+        compute_dists=True, compute_sse=True,
     )
     assert info_p["cs_checked"] > 0
-    assert info_p["cs_skipped"] / info_p["cs_checked"] > 0.50
-    assert np.array_equal(l1_p, l_ps)
+    assert info_p["cs_skipped"] / (len(xte) * 128) > 0.90
+    assert np.array_equal(l1_p, ref_f64_l1)
+    assert abs(info_p["sse"] - ref_f64_sse) / max(ref_f64_sse, 1e-30) < 1e-12
+
+    # Adversarial exactness stress test: duplicates (d=0), midpoints +-1e-6, pure-subspace (x_perp=0), outliers
+    q_dup = c[:32].copy()
+    q_mid = 0.5 * (c[:32] + c[32:64])
+    q_mid_eps = q_mid + rng.choice([-1.0, 1.0], size=q_mid.shape).astype(np.float32) * 1e-6
+    z_sub = rng.standard_normal((64, st["d1"])).astype(np.float32)
+    q_sub = (st["mu"][None, :] + z_sub @ st["P"].T).astype(np.float32)
+    q_out = (1e3 * rng.standard_normal((32, 512))).astype(np.float32)
+    q_adv = np.ascontiguousarray(np.vstack([q_dup, q_mid, q_mid_eps, q_sub, q_out]), dtype=np.float32)
+    adv_ref_l1, _ = _native.exact_assign_centered(
+        q_adv.astype(np.float64), c.astype(np.float64), compute_sse=False
+    )
+    _, adv_pscs_l1 = jm.assign(q_adv, exact=False)
+    assert np.array_equal(adv_pscs_l1, adv_ref_l1), "Exact PSCS failed adversarial exactness stress test!"
 
     # 3. Centroid KNN graph invariants (self at slot 0, valid IDs) + VNL-Lloyd monotonic MSE descent
     mu_t = _native.compute_mean_f64(xtr)

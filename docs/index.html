@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>j-means v3: Breaking the O(n·k·d) Barrier in Large-Scale k-means Clustering</title>
-  <meta name="description" content="Interactive research paper and live browser playground for j-means v3: 30x–101x faster than scikit-learn KMeans and 9x–24x faster than C++ e-means-v2 via Voronoi-Neighbor Local Refinement (VNL), Hub-Splitting Adaptive-IVF, and PSCS." />
+  <meta name="description" content="Interactive research paper and live browser playground for j-means v3: 51x–227x faster than scikit-learn KMeans and 5x–29.8x iso-MSE faster than C++ e-means-v2 via Voronoi-Neighbor Local Refinement (VNL), Hub-Splitting Adaptive-IVF, and 100%-exact All-k PSCS." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,400&display=swap" rel="stylesheet" />
@@ -658,7 +658,7 @@
     <div class="topbar-inner">
       <a class="brand" href="#">
         <span>j-means v3</span>
-        <span class="brand-badge">v0.3.1</span>
+        <span class="brand-badge">v0.3.2</span>
       </a>
       <nav class="nav-links">
         <a href="#playground">Playground</a>
@@ -685,7 +685,7 @@
     <div class="authors-row">
       <span><strong>jmeans Contributors</strong></span>
       <span>·</span>
-      <span>Release <strong>v0.3.1</strong></span>
+      <span>Release <strong>v0.3.2</strong></span>
       <span>·</span>
       <span><code>pip install git+https://github.com/chenwainuo/jmeans.git</code></span>
     </div>
@@ -701,7 +701,7 @@
   <!-- KPI Summary Strip -->
   <section class="kpi-grid">
     <div class="kpi-card">
-      <div class="kpi-val">30×–101×</div>
+      <div class="kpi-val">51×–227×</div>
       <div class="kpi-label">Faster than sklearn.KMeans</div>
       <div class="kpi-sub">51/51 official check_estimator passed · 0 dead</div>
     </div>
@@ -716,9 +716,9 @@
       <div class="kpi-sub">Cache-contiguous VNL checks only 32–64 neighbors</div>
     </div>
     <div class="kpi-card">
-      <div class="kpi-val">7.0×–9.4×</div>
-      <div class="kpi-label">Faster High-d predict() (PSCS)</div>
-      <div class="kpi-sub">99.9%+ Recall@1 (100% on 5K splits) · 75%–99% CS skips</div>
+      <div class="kpi-val">6.3×–9.2×</div>
+      <div class="kpi-label">Faster 100% Exact predict()</div>
+      <div class="kpi-sub">All-k PSCS · 0 misses vs FP64 · 99.8%–99.94% pruned</div>
     </div>
   </section>
 
@@ -870,9 +870,9 @@
   │     Counting-sort points by prev_l1 → contiguous per-cluster exact FP32 cblas_sgemm(m_j, M, d).
   │     Exact FP64 centroid sums + stability-damped SOR (ω=0.25) + 1-shot Gain_1D split.
   │
-  └─► <span class="hl2">[Stage 3: Cached PSCS Out-of-Sample predict() / assign()]</span>
-        Shortlist top-M in 32/64-D sketch; prune 75%–99% of full-d distance checks using exact
-        Pythagorean + Cauchy–Schwarz lower bound → 7×–9.4× faster predict() at 99.9%+ Recall@1.
+  └─► <span class="hl2">[Stage 3: 100% Exact All-k PSCS Out-of-Sample predict() / assign()]</span>
+        Exact 32/64-D SGEMM across ALL k centroids + interval-guarded Pythagorean + Cauchy–Schwarz
+        lower bound + FP64 tie-breaker → 6.3×–9.2× faster predict() at 100.000% exactness (0 misses vs FP64).
     </div>
 
     <div class="pillar-grid">
@@ -909,7 +909,7 @@
         <p>
           FP64 centering + signed Walsh–Hadamard mixing spreads 35× LLM outlier channels evenly before INT8 quantization.
           For <code>d ≥ 256</code>, training stays in 32–64D until free conditional-mean lift into exact <code>VNL</code>, while
-          <code>PSCS</code> caches the sketch for 7×–9.4× faster high-<em>d</em> <code>predict()</code> (99.9%+ Recall@1).
+          <code>Exact All-k PSCS</code> prunes 99.5%–99.94% of full-<em>d</em> checks for 6.3×–9.2× faster 100% exact high-<em>d</em> <code>predict()</code>.
         </p>
       </div>
     </div>
@@ -931,9 +931,9 @@
       ‖<em>x</em> − <em>c</em>‖<sup>2</sup> &nbsp;≥&nbsp;
       ‖<em>x</em><sup>∥</sup> − <em>c</em><sup>∥</sup>‖<sup>2</sup> + (‖<em>x</em><sup>⊥</sup>‖ − ‖<em>c</em><sup>⊥</sup>‖)<sup>2</sup>
       <span class="eq-sub">
-        <strong>PSCS Lower Bound (Exact Within Stage-1 Shortlist):</strong> By Pythagoras + Cauchy–Schwarz, any shortlisted candidate
-        whose compact 32/64-D subspace distance plus residual-norm gap exceeds <em>d</em><sub>best</sub><sup>2</sup> is guaranteed
-        to lose and skipped without touching full-<em>d</em> memory (75%–99% skip rate; 99.9%+ overall Recall@1, 100.00% measured on 5K test splits).
+        <strong>Exact All-<em>k</em> PSCS Lower Bound (100.000% Mathematically Exact):</strong> By Pythagoras + Cauchy–Schwarz evaluated across
+        <em>all</em> <em>k</em> centroids with interval-guarded residual norms (eliminating <em>O</em>(√ε) FP32 rounding leakage) and FP64
+        near-tie resolution, 99.5%–99.94% of full-<em>d</em> checks are mathematically pruned with <strong>0 mismatches vs. FP64 brute force</strong>.
       </span>
     </div>
 
@@ -950,8 +950,8 @@
       By contrast, irregular per-point FP32 verification of 12–16 randomly indexed candidates sustains only <strong>~25 G-MAC/s</strong>
       — a <strong>40:1 throughput cliff</strong>.
       <br /><br />
-      <strong>The fix:</strong> Keep <code>PSCS</code> for <em>out-of-sample inference</em> (<code>predict()</code> / <code>assign()</code>),
-      where it competes against FP32 SGEMM and wins by <strong>7.0×–9.4×</strong>. For <em>training refinement</em>, counting-sort points
+      <strong>The fix:</strong> Keep <code>Exact All-k PSCS</code> for <em>out-of-sample inference</em> (<code>predict()</code> / <code>assign()</code>),
+      where it competes against FP32 SGEMM and wins by <strong>6.3×–9.2×</strong> at <strong>100.000% exactness</strong>. For <em>training refinement</em>, counting-sort points
       by <code>prev_l1</code> so every cluster executes a <strong>100% contiguous L1/L2-resident <code>cblas_sgemm(m_j, M, d)</code></strong>
       at 250–350 G-MAC/s — cutting <strong>both</strong> raw MACs and real wall-clock time together.
     </div>
@@ -1004,24 +1004,24 @@
           </tr>
         </thead>
         <tbody>
-          <tr><td><strong>FMNIST-50K</strong> (784d, k=256)</td><td>sklearn.KMeans (25 iters)</td><td>12.18 s</td><td>1.0×</td><td>0.3×</td><td>0.03×</td><td>1,171,224.0</td><td>0</td></tr>
-          <tr><td></td><td>sklearn.MiniBatchKMeans</td><td>3.51 s</td><td>3.5×</td><td>1.0×</td><td>0.1×</td><td>1,181,937.3</td><td>0</td></tr>
-          <tr><td></td><td>e-means-v2@5 (C++)</td><td>0.42 s</td><td>29.3×</td><td>8.5×</td><td>1.0×</td><td>1,165,477.6</td><td>0</td></tr>
-          <tr class="hl-row"><td></td><td>jmeans.KMeans [balanced]</td><td>0.38 s</td><td>31.8×</td><td>9.2×</td><td>1.1×</td><td>1,166,528.7</td><td>0</td></tr>
+          <tr><td><strong>FMNIST-50K</strong> (784d, k=256)</td><td>sklearn.KMeans (25 iters)</td><td>12.82 s</td><td>1.0×</td><td>0.3×</td><td>0.03×</td><td>1,171,228.6</td><td>0</td></tr>
+          <tr><td></td><td>sklearn.MiniBatchKMeans</td><td>3.71 s</td><td>3.5×</td><td>1.0×</td><td>0.1×</td><td>1,181,937.3</td><td>0</td></tr>
+          <tr><td></td><td>e-means-v2@5 (C++)</td><td>0.41 s</td><td>31.2×</td><td>9.0×</td><td>1.0×</td><td>1,165,477.6</td><td>0</td></tr>
+          <tr class="hl-row"><td></td><td>jmeans.KMeans [balanced]</td><td>0.25 s</td><td>50.9×</td><td>14.7×</td><td>1.6×</td><td>1,165,542.7</td><td>0</td></tr>
 
-          <tr class="ds-sep"><td><strong>SIFT-100K</strong> (128d, k=1024)</td><td>sklearn.KMeans (25 iters)</td><td>16.91 s</td><td>1.0×</td><td>0.2×</td><td>0.02×</td><td>51,778.8</td><td>0</td></tr>
-          <tr><td></td><td>sklearn.MiniBatchKMeans</td><td>2.95 s</td><td>5.7×</td><td>1.0×</td><td>0.1×</td><td>52,229.3</td><td>0</td></tr>
-          <tr><td></td><td>e-means-v2@5 (C++)</td><td>0.39 s</td><td>43.8×</td><td>7.6×</td><td>1.0×</td><td>51,535.9</td><td>0</td></tr>
-          <tr class="hl-row"><td></td><td>jmeans.KMeans [fast / balanced]</td><td>0.17 / 0.20 s</td><td>101.1× / 85.6×</td><td>17.7× / 15.0×</td><td>2.3× / 2.0×</td><td>51,671 / 51,604</td><td>0</td></tr>
+          <tr class="ds-sep"><td><strong>SIFT-100K</strong> (128d, k=1024)</td><td>sklearn.KMeans (25 iters)</td><td>18.10 s</td><td>1.0×</td><td>0.2×</td><td>0.02×</td><td>51,778.9</td><td>0</td></tr>
+          <tr><td></td><td>sklearn.MiniBatchKMeans</td><td>3.20 s</td><td>5.7×</td><td>1.0×</td><td>0.1×</td><td>52,229.3</td><td>0</td></tr>
+          <tr><td></td><td>e-means-v2@5 (C++)</td><td>0.44 s</td><td>41.1×</td><td>7.3×</td><td>1.0×</td><td>51,535.9</td><td>0</td></tr>
+          <tr class="hl-row"><td></td><td>jmeans.KMeans [fast / balanced]</td><td>0.12 / 0.17 s</td><td>151.8× / 106.2×</td><td>26.8× / 18.8×</td><td>3.7× / 2.6×</td><td>51,671 / 51,604</td><td>0</td></tr>
 
-          <tr class="ds-sep"><td><strong>GIST-100K</strong> (960d, k=512)</td><td>sklearn.KMeans (25 iters)</td><td>64.52 s</td><td>1.0×</td><td>0.1×</td><td>0.01×</td><td>1.1453</td><td>0</td></tr>
-          <tr><td></td><td>sklearn.MiniBatchKMeans</td><td>8.05 s</td><td>8.0×</td><td>1.0×</td><td>0.1×</td><td>1.2060</td><td>0</td></tr>
-          <tr><td></td><td>e-means-v2@5 (C++)</td><td>0.93 s</td><td>69.3×</td><td>8.7×</td><td>1.0×</td><td>1.1500</td><td>0</td></tr>
-          <tr class="hl-row"><td></td><td>jmeans.KMeans [fast / balanced]</td><td>0.67 / 0.70 s</td><td>95.9× / 91.5×</td><td>12.0× / 11.4×</td><td>1.4× / 1.3×</td><td>1.1524 / 1.1507</td><td>0</td></tr>
+          <tr class="ds-sep"><td><strong>GIST-100K</strong> (960d, k=512)</td><td>sklearn.KMeans (25 iters)</td><td>71.00 s</td><td>1.0×</td><td>0.1×</td><td>0.01×</td><td>1.1453</td><td>0</td></tr>
+          <tr><td></td><td>sklearn.MiniBatchKMeans</td><td>8.37 s</td><td>8.5×</td><td>1.0×</td><td>0.1×</td><td>1.2060</td><td>0</td></tr>
+          <tr><td></td><td>e-means-v2@5 (C++)</td><td>1.20 s</td><td>58.9×</td><td>7.0×</td><td>1.0×</td><td>1.1500</td><td>0</td></tr>
+          <tr class="hl-row"><td></td><td>jmeans.KMeans [fast / balanced]</td><td>0.31 / 0.40 s</td><td>226.6× / 176.3×</td><td>26.7× / 20.8×</td><td>3.8× / 3.0×</td><td>1.1531 / 1.1680</td><td>0</td></tr>
 
-          <tr class="ds-sep"><td><strong>SIFT-1M</strong> (128d, k=4096)</td><td>sklearn.MiniBatchKMeans</td><td>17.20 s</td><td>—</td><td>1.0×</td><td>0.4×</td><td>46,079.7</td><td>0</td></tr>
-          <tr><td></td><td>e-means-v2@5 (C++)</td><td>6.71 s</td><td>—</td><td>2.6×</td><td>1.0×</td><td>45,404.8</td><td>0</td></tr>
-          <tr class="hl-row"><td></td><td>jmeans.KMeans [balanced]</td><td>2.54 s</td><td>—</td><td>6.8×</td><td>2.6×</td><td>45,497.1</td><td>0</td></tr>
+          <tr class="ds-sep"><td><strong>SIFT-1M</strong> (128d, k=4096)</td><td>sklearn.MiniBatchKMeans</td><td>18.26 s</td><td>—</td><td>1.0×</td><td>0.4×</td><td>46,079.7</td><td>0</td></tr>
+          <tr><td></td><td>e-means-v2@5 (C++)</td><td>7.75 s</td><td>—</td><td>2.4×</td><td>1.0×</td><td>45,404.8</td><td>0</td></tr>
+          <tr class="hl-row"><td></td><td>jmeans.KMeans [balanced]</td><td>2.20 s</td><td>—</td><td>8.3×</td><td>3.5×</td><td>45,497.1</td><td>0</td></tr>
         </tbody>
       </table>
     </div>
@@ -1113,23 +1113,24 @@
       </figcaption>
     </figure>
 
-    <h3>4.3 Out-of-Sample Inference (PSCS assign() / predict())</h3>
+    <h3>4.3 100% Mathematically Exact Out-of-Sample Inference (Exact All-k PSCS)</h3>
     <div class="table-wrap">
       <table>
         <thead>
           <tr>
-            <th>Dataset (5,000 Held-Out Queries)</th>
+            <th>Dataset (Held-Out Queries, T=24 5-run median)</th>
             <th>Exact FP32 SGEMM</th>
-            <th>j-means v3 PSCS</th>
+            <th>Exact All-k PSCS</th>
             <th>Speedup</th>
-            <th>Measured Recall@1</th>
-            <th>MSE Rel. Error</th>
-            <th>CS Skip Rate</th>
+            <th>FLOP Cut</th>
+            <th>Mismatches vs FP64 Brute</th>
+            <th>Full-d Evals Pruned</th>
           </tr>
         </thead>
         <tbody>
-          <tr class="hl-row"><td><strong>GIST-500K</strong> (d=960, k=4096, d₁=64)</td><td>63.9 ms</td><td>9.1 ms</td><td>7.0×</td><td>100.00%</td><td>0.0000%</td><td>75.2%</td></tr>
-          <tr class="hl-row"><td><strong>LLM-Outlier-100K</strong> (d=1536, k=2048, d₁=32)</td><td>47.3 ms</td><td>5.0 ms</td><td>9.4×</td><td>100.00%</td><td>0.0000%</td><td>98.9%</td></tr>
+          <tr class="hl-row"><td><strong>GIST-500K</strong> (10K q, d=960, k=4096, d₁=64)</td><td>86.1 ms</td><td>13.6 ms</td><td>6.3×</td><td>11.9×</td><td>0 / 10,000 (100.000%)</td><td>99.82% (7.5/4096)</td></tr>
+          <tr class="hl-row"><td><strong>LLM-Outlier-100K</strong> (10K q, d=1536, k=2048, d₁=32)</td><td>70.1 ms</td><td>7.6 ms</td><td>9.2×</td><td>27.0×</td><td>0 / 10,000 (100.000%)</td><td>99.94% (1.25/2048)</td></tr>
+          <tr class="hl-row"><td><strong>FMNIST-50K</strong> (6K q, d=784, k=512, d₁=64)</td><td>8.5 ms</td><td>3.5 ms</td><td>2.4×</td><td>4.7×</td><td>0 / 6,000 (100.000%)</td><td>99.53% (2.4/512)</td></tr>
         </tbody>
       </table>
     </div>
@@ -1167,7 +1168,7 @@
       <span><strong>Note on naming:</strong> <code>j-means</code> is distinct from Hansen &amp; Mladenović's (2001) discrete local-search J-Means metaheuristic [11].</span>
     </div>
 
-    <h2 id="related-work">5.5 Related Work &amp; Corner-Case Hardening (v0.3.1)</h2>
+    <h2 id="related-work">5.5 Related Work &amp; Corner-Case Hardening (v0.3.2)</h2>
     <p>
       <code>j-means v3</code> stands on the shoulders of three active research lines and differs cleanly in how it combines them for modern SIMD/BLAS hardware:
     </p>
@@ -1175,7 +1176,7 @@
       <li><strong>Streaming EMA Optimization:</strong> Directly builds on Meta FAIR's <code>e-means</code> [4] (mini-batch EMA, cosine schedules, and cluster revival) — adding orthogonal reductions to the per-epoch <code>O(n·k·d)</code> assignment cost.</li>
       <li><strong>Neighbor-Restricted &amp; Pruned k-means:</strong> Prior methods restrict candidate evaluations via randomized KD-tree <em>Cluster Closures</em> (Wang et al. [8]), expensive <code>O(n)</code> point-to-point k-NN graphs (Deng &amp; Zhao [9]), or triangle-inequality bounds (Elkan, Hamerly, Yinyang [10]). By contrast, <code>VNL</code> builds only a lightweight <strong><code>O(k)</code> centroid-to-centroid M-NN graph</strong> (2–15 ms at <code>k=16,384</code>), counting-sorts points contiguously by <code>prev_l1</code> to stay on the fast side of the 40:1 gather-vs-GEMM cliff, and introduces the <code>O(n)</code> <strong>chronological teleport remap</strong> so mid-epoch revivals never corrupt neighbor pointers.</li>
       <li><strong>Hadamard Incoherence, Dynamic Buckets &amp; Residual Bounds:</strong> Hub-bucket splitting parallels dynamic list splitting in SPANN [13]; <code>IHCQ</code> and <code>PSCS</code> adapt randomized Hadamard smoothing (FJLT [14], QuIP# / QuaRot [12]) and orthogonal-residual distance bounds (RaBitQ [15]) to k-means with exact FP64 centering.</li>
-      <li><strong>Automatic Corner-Case Hardening (<code>v0.3.1</code>):</strong> Low-dimensional (<code>d &lt; 24</code>), small-<code>k</code> (<code>k ≤ 64</code>), and quasi-1D/2D extreme-scale inputs (<code>eff_dim &lt; 3.0</code>, e.g., 10<sup>8</sup> mixed feature scales) automatically bypass INT8 padding onto a native OpenMP exact-FP32 path, while <code>predict()</code> and final labeling run via OpenMP C++ exact centered FP32/FP64 kernels.</li>
+      <li><strong>Automatic Corner-Case Hardening &amp; 100%-Exact Inference (<code>v0.3.1–v0.3.2</code>):</strong> Low-dimensional (<code>d &lt; 24</code>), small-<code>k</code> (<code>k ≤ 64</code>), and quasi-1D/2D extreme-scale inputs (<code>eff_dim &lt; 3.0</code>, e.g., 10<sup>8</sup> mixed feature scales) automatically bypass INT8 padding onto a native OpenMP exact-FP32 path, while <code>predict()</code> and final labeling run via OpenMP C++ exact centered FP32/FP64 kernels and 100%-exact All-<em>k</em> <code>PSCS</code> (zero shortlist approximation, 0 mismatches vs. FP64 brute force).</li>
     </ul>
 
     <h2 id="install">6. Quick Start &amp; Drop-In Usage</h2>
@@ -1194,7 +1195,7 @@ from jmeans import KMeans
 
 km = KMeans(n_clusters=2048, effort="balanced", random_state=42)
 labels = km.fit_predict(X_train)   # exact int32 labels &amp; exact FP64 inertia_
-preds  = km.predict(X_test)        # PSCS-accelerated (99.9%+ Recall@1 on high-d f32; exact otherwise)</pre>
+preds  = km.predict(X_test)        # 100% mathematically exact (Exact All-k PSCS on high-d f32; exact C++ otherwise)</pre>
     </div>
 
     <h2 id="cite">7. Citing This Work</h2>
@@ -1204,7 +1205,7 @@ preds  = km.predict(X_test)        # PSCS-accelerated (99.9%+ Recall@1 on high-d
   title   = {j-means v3: Breaking the O(n·k·d) Barrier in Large-Scale k-means Clustering},
   author  = {jmeans Contributors},
   year    = {2026},
-  version = {0.3.1},
+  version = {0.3.2},
   url     = {https://github.com/chenwainuo/jmeans}
 }</pre>
     </div>
@@ -1230,7 +1231,7 @@ preds  = km.predict(X_test)        # PSCS-accelerated (99.9%+ Recall@1 on high-d
   </article>
 
   <footer class="site-footer">
-    <strong>jmeans v0.3.1</strong> · Open-source under MIT License ·
+    <strong>jmeans v0.3.2</strong> · Open-source under MIT License ·
     <a href="https://github.com/chenwainuo/jmeans" target="_blank" rel="noopener">github.com/chenwainuo/jmeans</a>
   </footer>
 

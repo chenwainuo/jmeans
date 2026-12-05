@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "jmeans"
-version = "0.3.1"
+version = "0.3.2"
 description = "Drop-in scikit-learn KMeans powered by j-means v3 (Voronoi-Neighbor Local Refinement, Hub-Splitting Adaptive-IVF, and Spectral PSCS)"
 readme = "README.md"
 license = "MIT"
