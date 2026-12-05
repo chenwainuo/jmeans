@@ -726,7 +726,7 @@
   <!-- Hero H100 Speed Race GIF -->
   <section id="h100-hero" class="wide-section" style="margin-bottom: 34px;">
     <figure class="paper-fig" style="margin: 0;">
-      <img src="assets/h100_race.gif" alt="NVIDIA H100 80GB Speed Race: Meta FAIR e-means vs j-means v1.0" />
+      <img src="assets/h100_race.gif?v=1.0.0" alt="NVIDIA H100 80GB Speed Race: Meta FAIR e-means vs j-means v1.0" />
       <figcaption>
         <strong>Hero Animation — Synchronized NVIDIA H100 80GB Wall-Clock Race (Measured Timings).</strong>
         Left: <code>20M × 1024-d, k=262,144</code> (exact Dino10B codebook size, 41 GB FP16 in HBM3) — <code>j-means [balanced]</code> finishes in <strong>6.1s</strong> (<code>6.4×</code> vs Meta@2 38.9s) and <code>[quality]</code> finishes in <strong>10.7s</strong> (<code>5.4×</code> at equal MSE vs Meta@3 57.3s; Meta@5 94.9s; all <code>dead=0</code>).
@@ -971,7 +971,7 @@
     </div>
 
     <figure class="paper-fig">
-      <img src="assets/ablation_breakdown.png" alt="j-means Algorithmic Ablation Ladder" />
+      <img src="assets/ablation_breakdown.png?v=1.0.0" alt="j-means Algorithmic Ablation Ladder" />
       <figcaption>
         <strong>Figure 1 — Stepwise Algorithmic Ablation Ladder (Same-Session CPU, T=24, 3-seed medians).</strong>
         Every component monotonically reduces both wall-clock latency and raw MACs across all four large-scale benchmarks.
@@ -988,7 +988,7 @@
     </p>
 
     <figure class="paper-fig">
-      <img src="assets/h100_scaling.png" alt="NVIDIA H100 80GB Scaling vs Official Meta FAIR e-means" />
+      <img src="assets/h100_scaling.png?v=1.0.0" alt="NVIDIA H100 80GB Scaling vs Official Meta FAIR e-means" />
       <figcaption>
         <strong>Figure 2 — NVIDIA H100 80GB Scaling from 1M Real OpenAI Embeddings to 100M Out-of-Core (Measured Timings).</strong>
         (1) Real <code>OpenAI-1536-1M</code> (<code>k=32,768</code>): <code>3.0×–3.6×</code> iso-MSE speedup;
@@ -1083,7 +1083,7 @@
     </p>
 
     <figure class="paper-fig">
-      <img src="assets/speed_race.gif" alt="Wall-Clock Speed Race: k-means vs e-means vs j-means" />
+      <img src="assets/speed_race.gif?v=1.0.0" alt="Wall-Clock Speed Race: k-means vs e-means vs j-means" />
       <figcaption>
         <strong>Figure 3 — Synchronized CPU Wall-Clock Race (Same-Session Measured Timings).</strong>
         Left: <code>GIST-100K (d=960, k=512)</code> drop-in <code>sklearn</code> race (<code>j-means [balanced]</code> finishes in 0.32s vs.
@@ -1200,7 +1200,7 @@
     </p>
 
     <figure class="paper-fig">
-      <img src="assets/pareto_large_scale.png" alt="Large-Scale Time vs Exact Training MSE Pareto Frontier" />
+      <img src="assets/pareto_large_scale.png?v=1.0.0" alt="Large-Scale Time vs Exact Training MSE Pareto Frontier" />
       <figcaption>
         <strong>Figure 4 — Time vs. Exact FP64 Training MSE Pareto Frontier (Same-Session CPU, T=24, 3 Seeds).</strong>
         <code>j-means</code> shifts the entire Pareto frontier 5.5×–14.1× to the left of same-engine C++ Flat and IVF <code>e-means</code>.
@@ -1208,7 +1208,7 @@
     </figure>
 
     <figure class="paper-fig">
-      <img src="assets/speedup_summary.png" alt="j-means Across All 8 CPU Benchmarks" />
+      <img src="assets/speedup_summary.png?v=1.0.0" alt="j-means Across All 8 CPU Benchmarks" />
       <figcaption>
         <strong>Figure 5 — Complete 8-Dataset CPU Summary (Real, Synthetic &amp; Adversarial).</strong>
         Left: Equal-training-MSE wall-clock speedups vs. C++ Flat <code>e-means</code> alongside raw unweighted MAC reduction.

@@ -12,7 +12,7 @@
 
 > **Interactive Research Paper & Live Browser Playground:** [**https://chenwainuo.github.io/jmeans/**](https://chenwainuo.github.io/jmeans/) — run real `Lloyd k-means` vs. `e-means` vs. `j-means` live in your browser, inspect the H100 & CPU scaling results, and print/save as PDF.
 
-![NVIDIA H100 80GB Speed Race: Meta FAIR e-means vs. j-means v1.0](benchmarks/figures/h100_race.gif)
+![NVIDIA H100 80GB Speed Race: Meta FAIR e-means vs. j-means v1.0](benchmarks/figures/h100_race.gif?v=1.0.0)
 
 ### Headline Verified Results (`v1.0.0`, Clean-Room Same-Session Benchmarks)
 
@@ -33,7 +33,7 @@ dists  = km.transform(X_test)   # Euclidean distances (n_samples, n_clusters)
 score  = km.score(X_test)       # negative inertia (exact FP64)
 ```
 
-![How k-means, e-means & j-means Sort Clusters Step-by-Step](benchmarks/figures/clustering_steps.gif)
+![How k-means, e-means & j-means Sort Clusters Step-by-Step](benchmarks/figures/clustering_steps.gif?v=1.0.0)
 
 ---
 
@@ -66,7 +66,7 @@ During `pip install`, the C++17/OpenMP native extension ([`jmeans_kernels.cpp`](
 
 Measured head-to-head on a single **NVIDIA H100 80GB HBM3** (`sm_90`, CUDA 12.9, PyTorch `2.8.0+cu129`, Triton `3.4.0`, same-session warmed up, seed-interleaved `[42, 43, 44]` on `<= 5M`) against unmodified official Meta FAIR [`faiss/contrib/e_means`](https://github.com/facebookresearch/faiss/tree/main/contrib/e_means) (`assignment_backend="triton"` in FP16 — verified `2.55×` faster than Meta's BF16 path on this H100; Meta's `Fp8Quantizer` did not compile on Triton 3.4) ([`benchmarks/gpu_results.json`](benchmarks/gpu_results.json)).
 
-![NVIDIA H100 80GB Scaling vs Meta FAIR e-means](benchmarks/figures/h100_scaling.png)
+![NVIDIA H100 80GB Scaling vs Meta FAIR e-means](benchmarks/figures/h100_scaling.png?v=1.0.0)
 
 ### 1. Real Embeddings & In-VRAM Large Scale (NVIDIA H100 80GB)
 
@@ -115,7 +115,7 @@ In FP16, `100M × 1024-d` occupies **204.8 GB** — exceeding an 80 GB H100 (`OO
 
 All CPU benchmarks were executed back-to-back in **one clean session** (seed-interleaved `[42, 43, 44]` across all methods per dataset) on a 24-core AMD EPYC 9254 (AVX-512 VNNI) with `GOMP_SPINCOUNT=0 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1` and 100% full-dataset exact FP64 evaluation ([`benchmarks/results.json`](benchmarks/results.json), [`benchmarks/sklearn_results.json`](benchmarks/sklearn_results.json)).
 
-![Clustering Wall-Clock Speed Race: k-means vs. e-means vs. j-means](benchmarks/figures/speed_race.gif)
+![Clustering Wall-Clock Speed Race: k-means vs. e-means vs. j-means](benchmarks/figures/speed_race.gif?v=1.0.0)
 
 ### 1. Drop-In Comparison vs. `scikit-learn` & C++ `e-means` (CPU, `T = 24`)
 
@@ -190,9 +190,9 @@ All speedups below are evaluated at **equal exact FP64 training MSE** (piecewise
 
 > **Single-threaded (`T = 1`) verification:** On 1 CPU core with zero threading advantage, `j-means [balanced]` runs **4.5× faster** at equal training MSE on `LLM-Outlier-50K (d=1536, k=512)` (`1.01s` vs `5.45s` for `e-means@5`, **9.5× fewer raw MACs**), and `j-means [quality]` runs **2.3× faster** (`1.07s` vs `2.48s`) on `SIFT-100K (k=1024)`. Note also that 5-epoch exact Flat `e-means@5` reaches slightly lower training MSE (`0.20%–0.44%`) than `j-means [quality]` on low-$d$ sets at `7×–12×` higher CPU runtime.
 
-![Large-Scale CPU Pareto Frontier](benchmarks/figures/pareto_large_scale.png)
+![Large-Scale CPU Pareto Frontier](benchmarks/figures/pareto_large_scale.png?v=1.0.0)
 
-![j-means CPU Speedup Summary](benchmarks/figures/speedup_summary.png)
+![j-means CPU Speedup Summary](benchmarks/figures/speedup_summary.png?v=1.0.0)
 
 ---
 
@@ -238,7 +238,7 @@ Input X (n × d)
             Interval-guarded Pythagorean + Cauchy–Schwarz lower bounds across ALL k centroids + FP64 tie-break
 ```
 
-![j-means Component Ablation Ladder](benchmarks/figures/ablation_breakdown.png)
+![j-means Component Ablation Ladder](benchmarks/figures/ablation_breakdown.png?v=1.0.0)
 
 ---
 
