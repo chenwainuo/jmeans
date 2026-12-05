@@ -66,7 +66,7 @@ During `pip install`, the C++17/OpenMP native extension ([`jmeans_kernels.cpp`](
 
 Measured head-to-head on a single **NVIDIA H100 80GB HBM3** (`sm_90`, CUDA 12.9, PyTorch `2.8.0+cu129`, Triton `3.4.0`, same-session warmed up, seed-interleaved `[42, 43, 44]` on `<= 5M`) against unmodified official Meta FAIR [`faiss/contrib/e_means`](https://github.com/facebookresearch/faiss/tree/main/contrib/e_means) (`assignment_backend="triton"` in FP16 — verified `2.55×` faster than Meta's BF16 path on this H100; Meta's `Fp8Quantizer` did not compile on Triton 3.4) ([`benchmarks/gpu_results.json`](benchmarks/gpu_results.json)).
 
-![NVIDIA H100 80GB Scaling vs Meta FAIR e-means](benchmarks/figures/h100_scaling.png?v=1.0.0)
+![NVIDIA H100 80GB Scaling vs Meta FAIR e-means](benchmarks/figures/h100_scaling.png?v=1.0.1)
 
 ### 1. Real Embeddings & In-VRAM Large Scale (NVIDIA H100 80GB)
 

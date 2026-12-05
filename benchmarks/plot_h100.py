@@ -51,6 +51,22 @@ def _iso_speedup(pts_meta, t_jm, mse_jm):
     return pts[0][0] / max(t_jm, 1e-9)
 
 
+def _iso_point(pts_meta, mse_jm):
+    """Return exact x (time) on the sorted Meta Pareto curve matching vertical height mse_jm."""
+    pts = sorted(pts_meta, key=lambda p: p[0])
+    if not pts:
+        return None
+    if mse_jm <= pts[-1][1]:
+        return pts[-1][0]
+    for i in range(len(pts) - 1):
+        t1, m1 = pts[i]
+        t2, m2 = pts[i + 1]
+        if m1 >= mse_jm >= m2:
+            frac = (m1 - mse_jm) / max(m1 - m2, 1e-12)
+            return t1 + frac * (t2 - t1)
+    return None
+
+
 def _plot_pareto_panel(ax, title, methods, use_median=True, unit="s", xlabel="Wall-Clock Time (s, log)"):
     em_keys = ["e-means@2 (Meta Triton FP16)", "e-means@3 (Meta Triton FP16)", "e-means@5 (Meta Triton FP16)"]
     jm_keys = ["j-means [fast]", "j-means [balanced]", "j-means [quality]"]
@@ -72,26 +88,50 @@ def _plot_pareto_panel(ax, title, methods, use_median=True, unit="s", xlabel="Wa
 
     # Label epoch / preset points cleanly
     for lbl, (x, y) in zip(["@2", "@3", "@5"], em_pts):
-        ax.annotate(lbl, (x, y), xytext=(5, 4), textcoords="offset points", fontsize=7.8, color="#1d4ed8", fontweight="bold")
+        ax.annotate(lbl, (x, y), xytext=(5, 3), textcoords="offset points", fontsize=7.8, color="#1d4ed8", fontweight="bold")
     for lbl, (x, y) in zip(["fast", "bal", "qual"], jm_pts):
-        ax.annotate(lbl, (x, y), xytext=(-6, -12), textcoords="offset points", fontsize=7.6, color="#065f46", fontweight="bold")
+        ax.annotate(lbl, (x, y), xytext=(-4, -12), textcoords="offset points", fontsize=7.6, color="#065f46", fontweight="bold")
 
+    # Draw crystal-clear horizontal iso-MSE arrow(s) showing SAME MSE at 3x-7x LESS TIME!
     bal_t, bal_m = jm_pts[1]
     qual_t, qual_m = jm_pts[2]
-    sp_bal = _iso_speedup(em_pts, bal_t, bal_m)
-    sp_qual = _iso_speedup(em_pts, qual_t, qual_m)
+    eq_bal_x = _iso_point(em_pts, bal_m)
+    eq_qual_x = _iso_point(em_pts, qual_m)
 
-    ax.text(
-        0.96, 0.96,
-        f"Iso-MSE Speedup:\nbal: {sp_bal:.1f}× | qual: {sp_qual:.1f}×",
-        transform=ax.transAxes, ha="right", va="top",
-        fontsize=8.0, fontweight="bold", color="#065f46",
-        bbox=dict(boxstyle="round,pad=0.35", fc="#ecfdf5", ec="#059669", alpha=0.96),
-        zorder=9,
-    )
+    # Pick the cleanest horizontal iso-MSE arrow (qual if it sits nicely on the curve, plus bal if distinct)
+    arrow_targets = []
+    if eq_qual_x is not None and eq_qual_x > qual_t * 1.2:
+        arrow_targets.append((qual_t, eq_qual_x, qual_m, f"{eq_qual_x / qual_t:.1f}× faster\n(same MSE)"))
+    if eq_bal_x is not None and eq_bal_x > bal_t * 1.2:
+        # Only draw second arrow if vertically well separated from qual arrow
+        if not arrow_targets or abs(bal_m - qual_m) > 0.16 * (max(p[1] for p in em_pts) - min(p[1] for p in em_pts)):
+            arrow_targets.append((bal_t, eq_bal_x, bal_m, f"{eq_bal_x / bal_t:.1f}× faster\n(same MSE)"))
+
+    for x_left, x_right, y_lvl, txt in arrow_targets:
+        ax.annotate(
+            "", xy=(x_left * 1.06, y_lvl), xytext=(x_right * 0.94, y_lvl),
+            arrowprops=dict(arrowstyle="<->", color="#059669", lw=1.6, ls="--"),
+            zorder=6,
+        )
+        # Geometric midpoint on log x-axis!
+        x_mid = float(np.sqrt(x_left * x_right))
+        ax.text(
+            x_mid, y_lvl, txt,
+            ha="center", va="bottom", fontsize=7.5, fontweight="bold", color="#065f46",
+            bbox=dict(boxstyle="round,pad=0.22", fc="#ecfdf5", ec="#10b981", lw=0.9, alpha=0.96),
+            zorder=9,
+        )
+
     ax.set_xscale("log")
     ymin, ymax = ax.get_ylim()
-    ax.set_ylim(ymin, ymax + (ymax - ymin) * 0.16)
+    ax.set_ylim(ymin - (ymax - ymin) * 0.06, ymax + (ymax - ymin) * 0.14)
+    ax.text(
+        0.96, 0.96, "↙ Lower-left = faster & lower MSE",
+        transform=ax.transAxes, ha="right", va="top",
+        fontsize=7.4, style="italic", color="#475569",
+        bbox=dict(boxstyle="round,pad=0.22", fc="white", ec="#e2e8f0", alpha=0.94),
+        zorder=7,
+    )
     ax.set_title(title)
     ax.set_xlabel(xlabel)
 
