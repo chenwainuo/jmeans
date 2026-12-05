@@ -9,7 +9,7 @@
 
 **`jmeans` (`v0.3.0`) is an open-source, 1-line drop-in replacement for `sklearn.cluster.KMeans` powered by the `j-means v3` algorithmic engine.**
 
-![Clustering Wall-Clock Speed Race: k-means vs. e-means vs. j-means v3](benchmarks/figures/speed_race.gif)
+![How k-means, e-means & j-means v3 Sort Clusters Step-by-Step](benchmarks/figures/clustering_steps.gif)
 
 - **30×–101× faster than `sklearn.cluster.KMeans` on CPU** (`29.9×–101.1×` measured) and **6×–18× faster than `MiniBatchKMeans`** (`6.2×–17.7×` measured) with **zero dead clusters** (`dead = 0`).
 - **True 1-line `scikit-learn` drop-in**: `from jmeans import KMeans` — passes **all 51 strict `sklearn.utils.estimator_checks.check_estimator` checks** (`Pipeline`, `GridSearchCV`, `clone`, `pickle`, `float32`/`float64`, `transform`, `score`, `n_jobs`).
@@ -58,6 +58,8 @@ During `pip install`, the C++17/OpenMP native extension ([`jmeans_kernels.cpp`](
 ---
 
 ## Verified Benchmarks
+
+![Clustering Wall-Clock Speed Race: k-means vs. e-means vs. j-means v3](benchmarks/figures/speed_race.gif)
 
 ### 1. Drop-In Comparison vs `scikit-learn` & C++ `e-means-v2` (CPU, 24-Core AMD EPYC 9254)
 
@@ -250,8 +252,9 @@ GOMP_SPINCOUNT=0 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 python tests/test_skle
 # 2. Adversarial numerical, v3 (VNL/PSCS/block-32) & 3-tier SIMD ISA equivalence tests
 GOMP_SPINCOUNT=0 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 python tests/test_jmeans.py
 
-# 3. Regenerate plots & animated speed-race GIF from verified JSON results
+# 3. Regenerate plots & animated GIFs from verified data
 python benchmarks/plot_results.py
+python benchmarks/make_clustering_gif.py
 python benchmarks/make_speed_gif.py
 
 # 4. Build source distribution and binary wheel
@@ -260,7 +263,7 @@ uv build
 
 All benchmark logs and visual assets are versioned in the repository:
 - Raw JSON results: [`benchmarks/sklearn_results.json`](benchmarks/sklearn_results.json), [`benchmarks/results.json`](benchmarks/results.json), [`benchmarks/gpu_results.json`](benchmarks/gpu_results.json)
-- Figures & Animation: [`benchmarks/figures/speed_race.gif`](benchmarks/figures/speed_race.gif), [`benchmarks/figures/speedup_summary.png`](benchmarks/figures/speedup_summary.png), [`benchmarks/figures/pareto_large_scale.png`](benchmarks/figures/pareto_large_scale.png), [`benchmarks/figures/ablation_breakdown.png`](benchmarks/figures/ablation_breakdown.png)
+- Figures & Animations: [`benchmarks/figures/clustering_steps.gif`](benchmarks/figures/clustering_steps.gif), [`benchmarks/figures/speed_race.gif`](benchmarks/figures/speed_race.gif), [`benchmarks/figures/speedup_summary.png`](benchmarks/figures/speedup_summary.png), [`benchmarks/figures/pareto_large_scale.png`](benchmarks/figures/pareto_large_scale.png), [`benchmarks/figures/ablation_breakdown.png`](benchmarks/figures/ablation_breakdown.png)
 
 ---
 
