@@ -676,9 +676,10 @@
     <div class="kicker">Open-Source Technical Report &amp; Interactive Playground · MIT License</div>
     <h1 class="paper-title">j-means v3: Breaking the O(n·k·d) Barrier in Large-Scale k-means Clustering</h1>
     <p class="subtitle">
-      An algorithmic and systems-level replacement for Lloyd's k-means and streaming e-means — combining
+      Building directly on <strong>e-means</strong>' streaming EMA &amp; scaling-law optimization, <strong>j-means v3</strong>
+      accelerates the per-epoch assignment bottleneck from <em>O(n·k·d)</em> to <em>O(n·M·d)</em> via
       <strong>Voronoi-Neighbor Graph Local Refinement (VNL)</strong>, <strong>Hub-Splitting Balanced Adaptive-IVF</strong>,
-      <strong>Isometric Hadamard-Centered Quantization (IHCQ)</strong>, and <strong>PSCS Exact Inference</strong> inside a
+      <strong>Isometric Hadamard-Centered Quantization (IHCQ)</strong>, and <strong>PSCS Exact Inference</strong> — packaged as a
       1-line drop-in replacement for <code>sklearn.cluster.KMeans</code>.
     </p>
     <div class="authors-row">
@@ -1069,6 +1070,15 @@
       </table>
     </div>
 
+    <p>
+      <strong>Iso-MSE fairness check:</strong> At equal-or-lower held-out test MSE, <code>j-means v3</code> is
+      <strong>8.6×–12.1× faster</strong> than C++ Flat <code>e-means@2</code> (and <strong>3.6×–5.0×</strong> faster than C++ IVF@2) on
+      <code>SIFT-1M</code>, <strong>5.0×–6.4× faster</strong> than C++ Flat <code>e-means@{2,3}</code> on <code>GloVe-1M</code>,
+      <strong>29.8× faster</strong> than C++ Flat <code>e-means@5</code> on <code>GIST-500K</code>, and <strong>9.1× faster</strong> than
+      C++ Flat <code>e-means@5</code> on <code>LLM-Outlier-100K</code>. On low-<em>d</em> <code>SIFT-1M</code>/<code>GloVe-1M</code>,
+      5-epoch exact Flat <code>e-means@5</code> still edges out <code>v3 [quality]</code> by <code>0.20%–0.26%</code> test MSE at
+      7.7×–18.5× higher runtime.
+    </p>
     <p>
       <strong>Single-threaded algorithmic check (<code>T = 1</code>):</strong> With zero multi-threading advantage,
       <code>j-means v3 [balanced]</code> runs <strong>6.4× faster</strong> than C++ <code>e-means-v2@5</code> on
