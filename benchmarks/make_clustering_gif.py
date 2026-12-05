@@ -329,8 +329,11 @@ def run_jmeans_v3(X: np.ndarray, k: int, seed: int = 13):
                 "phase": "Stage 1: Adaptive-IVF EMA", "iter": 1, "done": False,
                 "overlay": "ivf", "highlight_pt": int(idx[0]),
                 "coarse_C": coarse_C.copy(), "c_bucket": c_bucket.copy(), "nbrs": None,
+                "revived": [],
             })
 
+    # Stage 2: VNL — Voronoi-Neighbor Graph Local Refinement (M=4 local neighbors -> O(1) in k!)
+    # Pass 1 includes exact shift-invariant Gain_1D profit-gated asymmetric split (matching jm_vnl_lloyd_pass!)
     M_vnl = 4
     nbrs = np.argsort(_sq_dists(C, C), axis=1)[:, :M_vnl]
     lab, mse = _exact_labels_mse(X, C)
@@ -338,37 +341,95 @@ def run_jmeans_v3(X: np.ndarray, k: int, seed: int = 13):
         "work": work + 0.5, "C": C.copy(), "lab": lab, "mse": mse,
         "phase": f"Stage 2: Build VNL Graph (M={M_vnl})", "iter": 2, "done": False,
         "overlay": "vnl", "highlight_pt": int(perm[10]),
-        "coarse_C": None, "nbrs": nbrs.copy(),
+        "coarse_C": None, "nbrs": nbrs.copy(), "revived": [],
     })
 
-    for v_it in range(1, 3):
+    for v_it in range(3):
         new_l1 = np.empty(n, dtype=np.int32)
-        new_C = C.copy()
+        rem_c = np.zeros(k)
         for j in range(k):
             m_idx = np.flatnonzero(prev_l1 == j)
             if len(m_idx) == 0:
                 continue
             cand = nbrs[j]
             dd = _sq_dists(X[m_idx], C[cand])
-            new_l1[m_idx] = cand[np.argmin(dd, axis=1)]
+            p2 = np.argpartition(dd, 1, axis=1)[:, :2]
+            rows = np.arange(len(m_idx))
+            sw = dd[rows, p2[:, 1]] < dd[rows, p2[:, 0]]
+            i0 = np.where(sw, p2[:, 1], p2[:, 0])
+            i1 = np.where(sw, p2[:, 0], p2[:, 1])
+            new_l1[m_idx] = cand[i0]
+            for r_i, c_id in enumerate(cand[i0]):
+                rem_c[c_id] += max(0.0, float(dd[r_i, i1[r_i]] - dd[r_i, i0[r_i]]))
         prev_l1 = new_l1
         work += float(M_vnl)
 
-        omega = 0.25 if v_it == 1 else 0.0
+        new_C = C.copy()
+        omega = 0.25 if v_it < 2 else 0.0
         for j in range(k):
             m = (prev_l1 == j)
             if np.any(m):
                 mean_j = X[m].mean(axis=0)
                 new_C[j] = mean_j + omega * (mean_j - C[j])
         C = new_C
+
+        revived_v3 = []
+        if v_it == 0:
+            # Exact shift-invariant 1D split gain: Gain_1D = (n+ * n- / (n+ + n-)) * (mu+ - mu-)^2
+            gain_1d = np.zeros(k)
+            split_axes = np.zeros((k, 2))
+            split_mp = np.zeros(k)
+            split_mn = np.zeros(k)
+            for j in range(k):
+                pts = X[prev_l1 == j]
+                if len(pts) < 4:
+                    continue
+                diff = pts - pts.mean(axis=0)
+                _, _, vt = np.linalg.svd(diff, full_matrices=False)
+                ax_j = vt[0]
+                z = diff @ ax_j
+                pos = z > 0
+                neg = ~pos
+                if pos.any() and neg.any():
+                    np_, nn_ = float(pos.sum()), float(neg.sum())
+                    mp, mn = float(z[pos].mean()), float(z[neg].mean())
+                    gain_1d[j] = (np_ * nn_ / (np_ + nn_)) * (mp - mn) ** 2
+                    split_axes[j] = ax_j
+                    split_mp[j] = mp
+                    split_mn[j] = mn
+            cands_r = np.argsort(rem_c)
+            donors_r = np.argsort(-gain_1d)
+            used = set()
+            di = 0
+            for dst in cands_r:
+                if dst in used:
+                    continue
+                while di < k and (donors_r[di] == dst or donors_r[di] in used):
+                    di += 1
+                if di >= k:
+                    break
+                src = donors_r[di]
+                if gain_1d[src] <= 1.25 * rem_c[dst]:
+                    break
+                di += 1
+                fb = int(nbrs[dst, 1])
+                if fb in used:
+                    continue
+                base = C[src].copy()
+                C[dst] = base + split_mp[src] * split_axes[src]
+                C[src] = base + split_mn[src] * split_axes[src]
+                prev_l1[prev_l1 == dst] = fb
+                used.update([int(dst), int(src), fb])
+                revived_v3.append(int(dst))
+
         nbrs = np.argsort(_sq_dists(C, C), axis=1)[:, :M_vnl]
         lab, mse = _exact_labels_mse(X, C)
         snaps.append({
             "work": work, "C": C.copy(), "lab": lab, "mse": mse,
-            "phase": f"Stage 2: VNL Pass {v_it}/2 (M={M_vnl})", "iter": 1 + v_it,
+            "phase": f"Stage 2: VNL Pass {v_it + 1}/3 (M={M_vnl})", "iter": 2 + v_it,
             "done": (v_it == 2),
-            "overlay": "vnl", "highlight_pt": int(perm[20 * v_it]),
-            "coarse_C": None, "nbrs": nbrs.copy(),
+            "overlay": "vnl", "highlight_pt": int(perm[20 * (v_it + 1)]),
+            "coarse_C": None, "nbrs": nbrs.copy(), "revived": revived_v3,
         })
 
     return snaps
@@ -463,6 +524,11 @@ def _draw_algo_panel(ax, X, palette, title, accent, snaps, w, xlim, ylim):
                         seen.add((a, b))
                         edges.append([C_now[a], C_now[b]])
             ax.add_collection(LineCollection(edges, colors="#059669", linewidths=1.2, alpha=0.52, zorder=4))
+            for rj in snap.get("revived", []):
+                ax.scatter(
+                    [C_now[rj, 0]], [C_now[rj, 1]],
+                    s=195, facecolors="none", edgecolors="#059669", lw=2.2, linestyle="--", zorder=8,
+                )
     elif ov == "vnl" and snap.get("nbrs") is not None:
         nbrs = snap["nbrs"]
         edges = []
