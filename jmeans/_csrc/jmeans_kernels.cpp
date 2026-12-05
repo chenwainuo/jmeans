@@ -83,8 +83,37 @@ inline int round_up_64(int d) {
     return ((d + 63) / 64) * 64;
 }
 
+inline int round_up_ihcq(int d) {
+    if (d <= 32) return 32;
+    return ((d + 63) / 64) * 64;
+}
+
+inline bool is_valid_d_pad(int d, int d_pad) {
+    if (d <= 0 || d_pad <= 0) return false;
+    if (d <= 32 && d_pad == 32) return true;
+    return d_pad == round_up_64(d);
+}
+
 inline int round_up_16(int k) {
     return ((k + 15) / 16) * 16;
+}
+
+// 32-element orthonormal signed Walsh-Hadamard transform: y = (1/sqrt(32)) * H_32 * diag(s) * x
+inline void fwht32_signed_inplace(float* v, const float* signs) {
+    for (int i = 0; i < 32; ++i) v[i] *= signs[i];
+    for (int len = 1; len < 32; len <<= 1) {
+        int step = len << 1;
+        for (int i = 0; i < 32; i += step) {
+            for (int j = 0; j < len; ++j) {
+                float a = v[i + j];
+                float b = v[i + j + len];
+                v[i + j] = a + b;
+                v[i + j + len] = a - b;
+            }
+        }
+    }
+    constexpr float inv_sqrt32 = 0.1767766952966368811f;
+    for (int i = 0; i < 32; ++i) v[i] *= inv_sqrt32;
 }
 
 // 64-element orthonormal signed Walsh-Hadamard transform: y = (1/8) * H_64 * diag(s) * x
@@ -105,14 +134,14 @@ inline void fwht64_signed_inplace(float* v, const float* signs) {
     for (int i = 0; i < 64; ++i) v[i] *= inv8;
 }
 
-// Apply block-64 signed FWHT to a centered vector of length d (zero-padded to d_pad64).
-// Writes result into buf[0..d_pad64-1]. Sanitizes non-finite inputs to 0.0f.
+// Apply block-32 or block-64 signed FWHT to a centered vector of length d (zero-padded to d_pad).
+// Writes result into buf[0..d_pad-1]. Sanitizes non-finite inputs to 0.0f.
 inline void transform_row_ihcq(
     const float* src,
     const float* mu,  // optional (may be nullptr if already centered)
     int d,
-    int d_pad64,
-    const float* signs,  // length d_pad64, values in {-1.0f, +1.0f}
+    int d_pad,
+    const float* signs,  // length d_pad, values in {-1.0f, +1.0f}
     float* buf
 ) {
     if (mu) {
@@ -126,9 +155,13 @@ inline void transform_row_ihcq(
             buf[l] = std::isfinite(val) ? val : 0.0f;
         }
     }
-    for (int l = d; l < d_pad64; ++l) buf[l] = 0.0f;
-    for (int blk = 0; blk < d_pad64; blk += 64) {
-        fwht64_signed_inplace(buf + blk, signs + blk);
+    for (int l = d; l < d_pad; ++l) buf[l] = 0.0f;
+    if (d_pad == 32) {
+        fwht32_signed_inplace(buf, signs);
+    } else {
+        for (int blk = 0; blk < d_pad; blk += 64) {
+            fwht64_signed_inplace(buf + blk, signs + blk);
+        }
     }
 }
 
@@ -151,32 +184,51 @@ inline uint8_t quantize_u8_centered(float v, float inv_scale) {
 
 // Direct FP32 squared L2 distance (zero norm-expansion cancellation):
 //   sum_{l=0}^{d-1} ((x[l] - mu[l]) - c[l])^2
+// Unrolled 4x accumulators in AVX-512 / 2x in AVX2 to hide FMA latency.
 inline float direct_l2_sq_f32(const float* x, const float* mu, const float* c, int d) {
     float acc = 0.0f;
     if (mu) {
 #if defined(__AVX512F__)
-        __m512 vsum = _mm512_setzero_ps();
+        __m512 vsum0 = _mm512_setzero_ps();
+        __m512 vsum1 = _mm512_setzero_ps();
         int l = 0;
+        for (; l + 32 <= d; l += 32) {
+            __m512 vx0 = _mm512_sub_ps(_mm512_loadu_ps(x + l), _mm512_loadu_ps(mu + l));
+            __m512 vx1 = _mm512_sub_ps(_mm512_loadu_ps(x + l + 16), _mm512_loadu_ps(mu + l + 16));
+            __m512 df0 = _mm512_sub_ps(vx0, _mm512_loadu_ps(c + l));
+            __m512 df1 = _mm512_sub_ps(vx1, _mm512_loadu_ps(c + l + 16));
+            vsum0 = _mm512_fmadd_ps(df0, df0, vsum0);
+            vsum1 = _mm512_fmadd_ps(df1, df1, vsum1);
+        }
         for (; l + 16 <= d; l += 16) {
             __m512 vx = _mm512_sub_ps(_mm512_loadu_ps(x + l), _mm512_loadu_ps(mu + l));
             __m512 diff = _mm512_sub_ps(vx, _mm512_loadu_ps(c + l));
-            vsum = _mm512_fmadd_ps(diff, diff, vsum);
+            vsum0 = _mm512_fmadd_ps(diff, diff, vsum0);
         }
-        acc = _mm512_reduce_add_ps(vsum);
+        acc = _mm512_reduce_add_ps(_mm512_add_ps(vsum0, vsum1));
         for (; l < d; ++l) {
             float diff = (x[l] - mu[l]) - c[l];
             acc += diff * diff;
         }
 #elif defined(__AVX2__)
-        __m256 vsum = _mm256_setzero_ps();
+        __m256 vsum0 = _mm256_setzero_ps();
+        __m256 vsum1 = _mm256_setzero_ps();
         int l = 0;
+        for (; l + 16 <= d; l += 16) {
+            __m256 vx0 = _mm256_sub_ps(_mm256_loadu_ps(x + l), _mm256_loadu_ps(mu + l));
+            __m256 vx1 = _mm256_sub_ps(_mm256_loadu_ps(x + l + 8), _mm256_loadu_ps(mu + l + 8));
+            __m256 df0 = _mm256_sub_ps(vx0, _mm256_loadu_ps(c + l));
+            __m256 df1 = _mm256_sub_ps(vx1, _mm256_loadu_ps(c + l + 8));
+            vsum0 = _mm256_fmadd_ps(df0, df0, vsum0);
+            vsum1 = _mm256_fmadd_ps(df1, df1, vsum1);
+        }
         for (; l + 8 <= d; l += 8) {
             __m256 vx = _mm256_sub_ps(_mm256_loadu_ps(x + l), _mm256_loadu_ps(mu + l));
             __m256 diff = _mm256_sub_ps(vx, _mm256_loadu_ps(c + l));
-            vsum = _mm256_fmadd_ps(diff, diff, vsum);
+            vsum0 = _mm256_fmadd_ps(diff, diff, vsum0);
         }
         float tmp[8];
-        _mm256_storeu_ps(tmp, vsum);
+        _mm256_storeu_ps(tmp, _mm256_add_ps(vsum0, vsum1));
         acc = (tmp[0] + tmp[1]) + (tmp[2] + tmp[3]) + (tmp[4] + tmp[5]) + (tmp[6] + tmp[7]);
         for (; l < d; ++l) {
             float diff = (x[l] - mu[l]) - c[l];
@@ -190,26 +242,46 @@ inline float direct_l2_sq_f32(const float* x, const float* mu, const float* c, i
 #endif
     } else {
 #if defined(__AVX512F__)
-        __m512 vsum = _mm512_setzero_ps();
+        __m512 vsum0 = _mm512_setzero_ps();
+        __m512 vsum1 = _mm512_setzero_ps();
+        __m512 vsum2 = _mm512_setzero_ps();
+        __m512 vsum3 = _mm512_setzero_ps();
         int l = 0;
+        for (; l + 64 <= d; l += 64) {
+            __m512 df0 = _mm512_sub_ps(_mm512_loadu_ps(x + l), _mm512_loadu_ps(c + l));
+            __m512 df1 = _mm512_sub_ps(_mm512_loadu_ps(x + l + 16), _mm512_loadu_ps(c + l + 16));
+            __m512 df2 = _mm512_sub_ps(_mm512_loadu_ps(x + l + 32), _mm512_loadu_ps(c + l + 32));
+            __m512 df3 = _mm512_sub_ps(_mm512_loadu_ps(x + l + 48), _mm512_loadu_ps(c + l + 48));
+            vsum0 = _mm512_fmadd_ps(df0, df0, vsum0);
+            vsum1 = _mm512_fmadd_ps(df1, df1, vsum1);
+            vsum2 = _mm512_fmadd_ps(df2, df2, vsum2);
+            vsum3 = _mm512_fmadd_ps(df3, df3, vsum3);
+        }
         for (; l + 16 <= d; l += 16) {
             __m512 diff = _mm512_sub_ps(_mm512_loadu_ps(x + l), _mm512_loadu_ps(c + l));
-            vsum = _mm512_fmadd_ps(diff, diff, vsum);
+            vsum0 = _mm512_fmadd_ps(diff, diff, vsum0);
         }
-        acc = _mm512_reduce_add_ps(vsum);
+        acc = _mm512_reduce_add_ps(_mm512_add_ps(_mm512_add_ps(vsum0, vsum1), _mm512_add_ps(vsum2, vsum3)));
         for (; l < d; ++l) {
             float diff = x[l] - c[l];
             acc += diff * diff;
         }
 #elif defined(__AVX2__)
-        __m256 vsum = _mm256_setzero_ps();
+        __m256 vsum0 = _mm256_setzero_ps();
+        __m256 vsum1 = _mm256_setzero_ps();
         int l = 0;
+        for (; l + 16 <= d; l += 16) {
+            __m256 df0 = _mm256_sub_ps(_mm256_loadu_ps(x + l), _mm256_loadu_ps(c + l));
+            __m256 df1 = _mm256_sub_ps(_mm256_loadu_ps(x + l + 8), _mm256_loadu_ps(c + l + 8));
+            vsum0 = _mm256_fmadd_ps(df0, df0, vsum0);
+            vsum1 = _mm256_fmadd_ps(df1, df1, vsum1);
+        }
         for (; l + 8 <= d; l += 8) {
             __m256 diff = _mm256_sub_ps(_mm256_loadu_ps(x + l), _mm256_loadu_ps(c + l));
-            vsum = _mm256_fmadd_ps(diff, diff, vsum);
+            vsum0 = _mm256_fmadd_ps(diff, diff, vsum0);
         }
         float tmp[8];
-        _mm256_storeu_ps(tmp, vsum);
+        _mm256_storeu_ps(tmp, _mm256_add_ps(vsum0, vsum1));
         acc = (tmp[0] + tmp[1]) + (tmp[2] + tmp[3]) + (tmp[4] + tmp[5]) + (tmp[6] + tmp[7]);
         for (; l < d; ++l) {
             float diff = x[l] - c[l];
@@ -225,6 +297,27 @@ inline float direct_l2_sq_f32(const float* x, const float* mu, const float* c, i
     return acc;
 }
 
+// Fast unrolled subspace squared L2 distance for PSCS lower-bound checks (d1 = 32, 64, ...).
+inline float direct_l2_sq_subspace(const float* x, const float* c, int d1) {
+#if defined(__AVX512F__)
+    if (d1 == 32) {
+        __m512 df0 = _mm512_sub_ps(_mm512_loadu_ps(x), _mm512_loadu_ps(c));
+        __m512 df1 = _mm512_sub_ps(_mm512_loadu_ps(x + 16), _mm512_loadu_ps(c + 16));
+        return _mm512_reduce_add_ps(_mm512_fmadd_ps(df1, df1, _mm512_mul_ps(df0, df0)));
+    }
+    if (d1 == 64) {
+        __m512 df0 = _mm512_sub_ps(_mm512_loadu_ps(x), _mm512_loadu_ps(c));
+        __m512 df1 = _mm512_sub_ps(_mm512_loadu_ps(x + 16), _mm512_loadu_ps(c + 16));
+        __m512 df2 = _mm512_sub_ps(_mm512_loadu_ps(x + 32), _mm512_loadu_ps(c + 32));
+        __m512 df3 = _mm512_sub_ps(_mm512_loadu_ps(x + 48), _mm512_loadu_ps(c + 48));
+        __m512 s0 = _mm512_fmadd_ps(df1, df1, _mm512_mul_ps(df0, df0));
+        __m512 s1 = _mm512_fmadd_ps(df3, df3, _mm512_mul_ps(df2, df2));
+        return _mm512_reduce_add_ps(_mm512_add_ps(s0, s1));
+    }
+#endif
+    return direct_l2_sq_f32(x, nullptr, c, d1);
+}
+
 // Direct FP64 squared L2 distance for exact evaluation.
 inline double direct_l2_sq_f64(const float* x, const float* c, int d) {
     double acc = 0.0;
@@ -233,6 +326,21 @@ inline double direct_l2_sq_f64(const float* x, const float* c, int d) {
         acc += diff * diff;
     }
     return acc;
+}
+
+// Fast duplicate-free insertion into sorted Top-R array (when every candidate ID is guaranteed unique,
+// e.g., flat scan or single IVF bucket scan). Avoids the O(R) linear duplicate scan!
+inline void topR_insert_nodup(int32_t* ids, float* dists, int R, int32_t id, float dist) {
+    if (!(dist <= dists[R - 1])) return;
+    if (dist == dists[R - 1] && ids[R - 1] >= 0 && id >= ids[R - 1]) return;
+    int pos = R - 1;
+    while (pos > 0 && (dist < dists[pos - 1] || (dist == dists[pos - 1] && ids[pos - 1] >= 0 && id < ids[pos - 1]))) {
+        dists[pos] = dists[pos - 1];
+        ids[pos] = ids[pos - 1];
+        --pos;
+    }
+    dists[pos] = dist;
+    ids[pos] = id;
 }
 
 // Insert (id, dist) into a sorted Top-R array of size R (ascending dist, lower id wins ties).
@@ -670,6 +778,7 @@ inline void update_top2_from_scores(
 }
 
 // Fast AVX-512 / scalar Top-R insertion from a 16- or 32-element score array (filters >99% in 1 cycle!).
+// Caller guarantees unique IDs within a flat or single-bucket scan, so uses topR_insert_nodup.
 inline void update_topR_from_scores(
     const float* scores,
     int count,
@@ -689,7 +798,7 @@ inline void update_topR_from_scores(
             int m = ctz32(mask);
             mask &= mask - 1u;
             int32_t cid = id_map ? id_map[m] : (base_id + m);
-            topR_insert(best_id, best_sc, R, cid, scores[m]);
+            topR_insert_nodup(best_id, best_sc, R, cid, scores[m]);
         }
         return;
     }
@@ -700,7 +809,7 @@ inline void update_topR_from_scores(
             int m = ctz32(mask);
             mask &= mask - 1u;
             int32_t cid = id_map ? id_map[m] : (base_id + m);
-            topR_insert(best_id, best_sc, R, cid, scores[m]);
+            topR_insert_nodup(best_id, best_sc, R, cid, scores[m]);
         }
         return;
     }
@@ -708,7 +817,7 @@ inline void update_topR_from_scores(
     for (int m = 0; m < count; ++m) {
         if (scores[m] <= best_sc[R - 1]) {
             int32_t cid = id_map ? id_map[m] : (base_id + m);
-            topR_insert(best_id, best_sc, R, cid, scores[m]);
+            topR_insert_nodup(best_id, best_sc, R, cid, scores[m]);
         }
     }
 }
@@ -884,10 +993,10 @@ struct IhcqIvfIndex {
 
     int64_t total_tiles = 0;
 
-    void init_coarse(const float* G, int32_t Kc, int dim, const float* signs) {
+    void init_coarse(const float* G, int32_t Kc, int dim, const float* signs, int d_pad_in = 0) {
         K_c = Kc;
         d = dim;
-        d_pad64 = round_up_64(d);
+        d_pad64 = (d_pad_in > 0) ? d_pad_in : round_up_ihcq(d);
         int32_t g_tiles = (K_c + 15) / 16;
         int32_t g16 = g_tiles * 16;
         g_packed.assign(static_cast<size_t>(g_tiles) * 16 * d_pad64, 0);
@@ -1068,6 +1177,8 @@ struct IhcqIvfIndex {
     }
 
     // Stateless Batch-Inverted Block-GEMM IVF Top-2 or Top-R assignment!
+    // Supports Adaptive Coarse-Ratio Dynamic-nprobe (when adaptive_rho > 0.0f):
+    // prunes coarse probes p >= 2 whose distance excess (d_p - d_0) > adaptive_rho * d_0.
     // Returns raw INT8 MACs executed (coarse + fine, actual d_pad64).
     int64_t assign_batch(
         const uint8_t* qx,
@@ -1076,11 +1187,12 @@ struct IhcqIvfIndex {
         const int64_t* row_ids,  // nullable
         int64_t n_batch,
         int32_t L_probe,
-        int32_t topR,            // 2 for EMA; 4..16 for stationary FP32 rerank
+        int32_t topR,            // 2 for EMA; 4..64 for PSCS / stationary FP32 rerank
         int32_t* out_ids,
         float* out_dists,
         int32_t* out_l2,
-        float* out_d2
+        float* out_d2,
+        float adaptive_rho = 0.0f
     ) const {
         const int32_t L = std::min(L_probe, K_c);
         const int64_t tile_bytes = static_cast<int64_t>(d_pad64) * 16;
@@ -1096,7 +1208,24 @@ struct IhcqIvfIndex {
         );
         int64_t int8_macs = n_batch * static_cast<int64_t>(K_c) * static_cast<int64_t>(d_pad64);
 
-        // Step 2: Counting-sort (query_bi, probe_p) pairs by bucket g in [0, K_c)
+        // Adaptive Coarse-Ratio Dynamic-nprobe: prune far coarse cells beyond relative margin rho
+        if (adaptive_rho > 0.0f && L > 2) {
+            const int32_t min_keep = std::min<int32_t>(L, 2);
+            for (int64_t bi = 0; bi < n_batch; ++bi) {
+                int32_t* pr = probes.data() + bi * L;
+                const float* pd = probe_d.data() + bi * L;
+                float d0 = pd[0];
+                float thresh = adaptive_rho * std::max(d0, 1e-12f);
+                for (int32_t p = min_keep; p < L; ++p) {
+                    if ((pd[p] - d0) > thresh) {
+                        for (int32_t q = p; q < L; ++q) pr[q] = -1;
+                        break;
+                    }
+                }
+            }
+        }
+
+        // Step 2: Counting-sort active (query_bi, probe_p) pairs by bucket g in [0, K_c)
         std::vector<int32_t> q_cnt(K_c, 0);
         for (int64_t i = 0; i < n_batch * L; ++i) {
             int32_t g = probes[i];
@@ -1120,10 +1249,29 @@ struct IhcqIvfIndex {
         }
 
         // Per-slot outputs (allocated contiguous by bucket slot index first, zero false sharing!)
-        constexpr int MAX_R = 16;
+        constexpr int MAX_R = 64;
         const int R = std::min(topR, MAX_R);
         std::vector<int32_t> slot_ids(static_cast<size_t>(n_batch) * L * R, 0);
         std::vector<float> slot_sc(static_cast<size_t>(n_batch) * L * R, std::numeric_limits<float>::infinity());
+
+        // Build work-chunked bucket tasks (QT=128 queries per task) so hub mega-buckets
+        // (e.g. GloVe word hubs) are split evenly across all OpenMP threads with zero tail lag!
+        struct BucketTask {
+            int32_t g;
+            int32_t qs;
+            int32_t qe;
+        };
+        std::vector<BucketTask> tasks;
+        tasks.reserve(static_cast<size_t>(K_c) * 2);
+        constexpr int32_t TASK_QT = 128;
+        for (int32_t g = 0; g < K_c; ++g) {
+            int32_t q0 = q_off[g];
+            int32_t q1 = q_off[g + 1];
+            for (int32_t qs = q0; qs < q1; qs += TASK_QT) {
+                tasks.push_back({g, qs, std::min(q1, qs + TASK_QT)});
+            }
+        }
+        const int64_t n_tasks = static_cast<int64_t>(tasks.size());
 
         int64_t fine_macs = 0;
         #pragma omp parallel reduction(+:fine_macs) num_threads(nt)
@@ -1133,10 +1281,10 @@ struct IhcqIvfIndex {
             float sc32[4][32];
             float sc16[4][16];
             #pragma omp for schedule(dynamic, 1)
-            for (int32_t g = 0; g < K_c; ++g) {
-                int32_t q0 = q_off[g];
-                int32_t nq_g = q_off[g + 1] - q0;
-                if (nq_g == 0) continue;
+            for (int64_t ti = 0; ti < n_tasks; ++ti) {
+                int32_t g = tasks[ti].g;
+                int32_t q0 = tasks[ti].qs;
+                int32_t nq_g = tasks[ti].qe - q0;
                 int32_t b0 = bucket_off[g];
                 int32_t nc_g = bucket_off[g + 1] - b0;
                 int32_t t0 = tile_off[g];
@@ -1281,6 +1429,7 @@ struct IhcqIvfIndex {
                 float b2 = std::numeric_limits<float>::infinity();
                 int32_t l1 = -1, l2 = -1;
                 for (int32_t p = 0; p < L; ++p) {
+                    if (probes[bi * L + p] < 0) break;
                     int64_t off = (bi * L + p) * 2;
                     for (int s = 0; s < 2; ++s) {
                         int32_t cid = slot_ids[off + s];
@@ -1312,9 +1461,12 @@ struct IhcqIvfIndex {
                     bsc[r] = std::numeric_limits<float>::infinity();
                 }
                 for (int32_t p = 0; p < L; ++p) {
+                    if (probes[bi * L + p] < 0) break;
                     int64_t off = (bi * L + p) * R;
                     for (int s = 0; s < R; ++s) {
-                        topR_insert(bid, bsc, R, slot_ids[off + s], slot_sc[off + s]);
+                        float sc = slot_sc[off + s];
+                        if (!std::isfinite(sc) || sc > bsc[R - 1]) break;
+                        topR_insert(bid, bsc, R, slot_ids[off + s], sc);
                     }
                 }
                 int32_t* dst_id = out_ids + bi * topR;
@@ -1333,6 +1485,200 @@ struct IhcqIvfIndex {
         return int8_macs + fine_macs;
     }
 };
+
+// Fused single-pass subspace projection X_par = (X - mu) @ P and exact FP64 orthogonal residual norm:
+//   x_perp[i] = sqrt(max(0, ||x_i - mu||_2^2 - ||x_i_par||_2^2))
+// Reads X from RAM only ONCE (huge bandwidth win on high-d datasets!).
+void project_and_perp_impl(
+    const float* X,
+    int64_t n,
+    int d,
+    const float* mu,  // nullable
+    const float* P,   // (d, d1) orthonormal columns
+    int d1,
+    float* out_X_par,       // (n, d1)
+    float* out_x_perp_norm  // (n,) nullable
+) {
+    ScopedSingleThreadBlas blas_guard;
+    const int nt = active_threads();
+    constexpr int64_t TILE = 256;
+    #pragma omp parallel num_threads(nt) if(n * static_cast<int64_t>(d) >= 32768LL)
+    {
+        std::vector<float> xbuf(static_cast<size_t>(TILE) * d);
+        double x_nsq[TILE];
+        #pragma omp for schedule(static)
+        for (int64_t i0 = 0; i0 < n; i0 += TILE) {
+            int64_t m = std::min<int64_t>(TILE, n - i0);
+            const float* xsrc = nullptr;
+            if (mu) {
+                for (int64_t r = 0; r < m; ++r) {
+                    const float* xr = X + (i0 + r) * d;
+                    float* dst = xbuf.data() + r * d;
+                    double nsq = 0.0;
+                    for (int l = 0; l < d; ++l) {
+                        float v = xr[l] - mu[l];
+                        if (!std::isfinite(v)) v = 0.0f;
+                        dst[l] = v;
+                        if (out_x_perp_norm) nsq += static_cast<double>(v) * static_cast<double>(v);
+                    }
+                    x_nsq[r] = nsq;
+                }
+                xsrc = xbuf.data();
+            } else {
+                xsrc = X + i0 * d;
+                if (out_x_perp_norm) {
+                    for (int64_t r = 0; r < m; ++r) {
+                        const float* xr = xsrc + r * d;
+                        double nsq = 0.0;
+                        for (int l = 0; l < d; ++l) {
+                            double v = static_cast<double>(xr[l]);
+                            if (std::isfinite(v)) nsq += v * v;
+                        }
+                        x_nsq[r] = nsq;
+                    }
+                }
+            }
+            cblas_sgemm(
+                CblasRowMajor, CblasNoTrans, CblasNoTrans,
+                static_cast<int>(m), d1, d,
+                1.0f, xsrc, d, P, d1,
+                0.0f, out_X_par + i0 * d1, d1
+            );
+            if (out_x_perp_norm) {
+                for (int64_t r = 0; r < m; ++r) {
+                    const float* xp = out_X_par + (i0 + r) * d1;
+                    double pnsq = 0.0;
+                    for (int l = 0; l < d1; ++l) {
+                        double v = static_cast<double>(xp[l]);
+                        pnsq += v * v;
+                    }
+                    double rem = x_nsq[r] - pnsq;
+                    out_x_perp_norm[i0 + r] = (rem > 0.0) ? static_cast<float>(std::sqrt(rem)) : 0.0f;
+                }
+            }
+        }
+    }
+}
+
+// Stage-2 Exact Pythagorean + Cauchy-Schwarz Pruned Full-d Verification (PSCS).
+// Given Stage-1 Top-M candidate IDs sorted ascending by subspace distance, evaluates exact
+// full-d FP32 squared distances ONLY on candidates that survive the 100% mathematically exact
+// lower bound:
+//   LB(x, c) = ||x_par - c_par||_2^2 + (||x_perp||_2 - ||c_perp||_2)^2 <= ||x - c||_2^2.
+// Returns (fp32_macs, cs_skipped, cs_checked).
+struct PscsStats {
+    int64_t fp32_macs = 0;
+    int64_t cs_skipped = 0;
+    int64_t cs_checked = 0;
+};
+
+PscsStats pscs_rerank_batch(
+    const float* X,            // (n, d) raw data
+    const float* mu,           // (d,) global mean (nullable if already centered)
+    const float* X_par,        // (n, d1) exact centered projection
+    const float* x_perp_norm,  // (n,) exact ||x_perp||_2
+    const int64_t* row_ids,    // (m,) nullable
+    int64_t m,
+    int d,
+    int d1,
+    const float* C,            // (k, d) centered centroids
+    const float* C_par,        // (k, d1) exact C @ P
+    const float* c_perp_norm,  // (k,) exact ||c_perp||_2
+    int32_t k,
+    const int32_t* cand_ids,   // (m, M) Stage-1 candidates
+    int32_t M,
+    bool need_top2,
+    int32_t* out_l1,           // (m,)
+    float* out_d1,             // (m,)
+    int32_t* out_l2,           // (m,) nullable when !need_top2
+    float* out_d2              // (m,) nullable when !need_top2
+) {
+    const int nt = active_threads();
+    int64_t total_full_evals = 0;
+    int64_t total_lb_checks = 0;
+    int64_t total_skipped = 0;
+
+    #pragma omp parallel reduction(+:total_full_evals,total_lb_checks,total_skipped) num_threads(nt) if(m >= 256)
+    {
+        std::vector<float> xbuf(mu ? static_cast<size_t>(d) : 1);
+        #pragma omp for schedule(static)
+        for (int64_t bi = 0; bi < m; ++bi) {
+            int64_t qi = row_ids ? row_ids[bi] : bi;
+            const float* xr = X + qi * d;
+            const float* x_use = xr;
+            if (mu) {
+                float* xb = xbuf.data();
+                for (int l = 0; l < d; ++l) xb[l] = xr[l] - mu[l];
+                x_use = xb;
+            }
+            const float* xp = X_par + qi * d1;
+            const float x_perp = x_perp_norm[qi];
+            const int32_t* cids = cand_ids + bi * M;
+
+            float b1 = std::numeric_limits<float>::infinity();
+            float b2 = std::numeric_limits<float>::infinity();
+            int32_t l1 = -1, l2 = -1;
+
+            for (int32_t r = 0; r < M; ++r) {
+                int32_t cid = cids[r];
+                if (cid < 0 || cid >= k) continue;
+                if (cid == l1 || cid == l2) continue;
+                if (r > 0 && cid == cids[r - 1]) continue;
+
+                float thresh = need_top2 ? b2 : b1;
+                if (std::isfinite(thresh)) {
+                    float d_par = direct_l2_sq_subspace(xp, C_par + static_cast<int64_t>(cid) * d1, d1);
+                    float dp = x_perp - c_perp_norm[cid];
+                    float lb = d_par + dp * dp;
+                    ++total_lb_checks;
+                    // 1.0001f relative guard prevents FP32 rounding from ever causing a false prune
+                    if (lb > thresh * 1.0001f) {
+                        ++total_skipped;
+                        continue;
+                    }
+                }
+
+                float dd = direct_l2_sq_f32(x_use, nullptr, C + static_cast<int64_t>(cid) * d, d);
+                ++total_full_evals;
+
+                if (dd < b1 || (dd == b1 && (l1 < 0 || cid < l1))) {
+                    b2 = b1; l2 = l1;
+                    b1 = dd; l1 = cid;
+                } else if (need_top2 && (dd < b2 || (dd == b2 && (l2 < 0 || cid < l2)))) {
+                    b2 = dd; l2 = cid;
+                }
+            }
+
+            if (l1 < 0) {
+                l1 = 0;
+                b1 = direct_l2_sq_f32(x_use, nullptr, C, d);
+                ++total_full_evals;
+            }
+            if (need_top2 && (l2 < 0 || (k >= 2 && l2 == l1))) {
+                l2 = (k >= 2 && l1 == 0) ? 1 : 0;
+                b2 = direct_l2_sq_f32(x_use, nullptr, C + static_cast<int64_t>(l2) * d, d);
+                ++total_full_evals;
+                if (k >= 2 && (b2 < b1 || (b2 == b1 && l2 < l1))) {
+                    std::swap(b1, b2);
+                    std::swap(l1, l2);
+                }
+            }
+
+            out_l1[bi] = l1;
+            out_d1[bi] = (b1 > 0.0f && std::isfinite(b1)) ? b1 : 0.0f;
+            if (need_top2) {
+                if (out_l2) out_l2[bi] = l2;
+                if (out_d2) out_d2[bi] = (b2 > 0.0f && std::isfinite(b2)) ? b2 : 0.0f;
+            }
+        }
+    }
+
+    PscsStats st;
+    st.fp32_macs = total_full_evals * static_cast<int64_t>(d) + total_lb_checks * static_cast<int64_t>(d1);
+    st.cs_skipped = total_skipped;
+    st.cs_checked = total_lb_checks;
+    return st;
+}
 
 }  // namespace
 
@@ -1763,7 +2109,7 @@ int jm_ihcq_quantize_x(
     float* out_x_norms    // (n,)
 ) {
     if (!X || !signs || !out_qx || !out_x_scale || !out_x_norms) return -1;
-    if (n <= 0 || d <= 0 || d_pad64 != round_up_64(d)) return -1;
+    if (n <= 0 || !is_valid_d_pad(d, d_pad64)) return -1;
 
     int nt = active_threads();
     #pragma omp parallel num_threads(nt) if(n * d >= 65536)
@@ -1820,7 +2166,7 @@ int jm_ihcq_pack_c(
     float* out_c_bias
 ) {
     if (!C || !signs || !out_qc_packed || !out_c_norms || !out_c_scale || !out_c_bias) return -1;
-    if (k <= 0 || d <= 0 || d_pad64 != round_up_64(d)) return -1;
+    if (k <= 0 || !is_valid_d_pad(d, d_pad64)) return -1;
 
     const int32_t n_tiles = (k + 15) / 16;
     int nt = active_threads();
@@ -1859,7 +2205,7 @@ int jm_ihcq_assign_topR(
 ) {
     if (!qx || !x_norms || !x_scale || !qc_packed || !c_norms || !c_scale || !c_bias || !out_ids || !out_dists)
         return -1;
-    if (n_batch <= 0 || d_pad64 <= 0 || (d_pad64 & 63) != 0 || k <= 0 || topR < 2) return -1;
+    if (n_batch <= 0 || d_pad64 <= 0 || !(d_pad64 == 32 || (d_pad64 & 63) == 0) || k <= 0 || topR < 2) return -1;
     ihcq_flat_assign_core(
         qx, x_norms, x_scale, row_ids, n_batch, d_pad64,
         qc_packed, c_norms, c_scale, c_bias, k, topR,
@@ -2228,6 +2574,7 @@ int jm_jmeans_v2_epoch(
     const float* coarse_G_norms,// (K_c,)
     int32_t K_c,
     int32_t L_ivf,
+    float adaptive_rho,         // > 0 enables Adaptive Coarse-Ratio Dynamic-nprobe
     double alpha0,
     int32_t start_step,
     int32_t total_steps,
@@ -2241,6 +2588,9 @@ int jm_jmeans_v2_epoch(
     double* polish_sums,        // (k, d) FP64 sums in centered space (nullable)
     int64_t* polish_counts,     // (k,) int64 counts (nullable)
     int64_t* out_labels,        // (n,) optional final assignments for mode == 2 (nullable)
+    // Optional VNL previous-label tracking (4 B/pt, zero extra FLOPs!)
+    int32_t* io_prev_l1,        // (n,) nullable; updated in-place during Modes 0 & 1
+    double* out_stay_rate,      // nullable; fraction of rows matching prior io_prev_l1
     // Output counters
     int32_t* out_end_step,
     int32_t* out_n_splits,
@@ -2248,7 +2598,7 @@ int jm_jmeans_v2_epoch(
     int64_t* out_fp32_macs
 ) {
     if (!X || !qx || !x_norms || !x_scale || !signs || !order || !centroids || !usage) return -1;
-    if (n <= 0 || d <= 0 || d_pad64 != round_up_64(d) || rows <= 0 || B <= 0 || k <= 0) return -1;
+    if (n <= 0 || !is_valid_d_pad(d, d_pad64) || rows <= 0 || B <= 0 || k <= 0) return -1;
     if (do_revival && (check_every <= 0 || !rem_cost || !U || !axes || !split_stats || !visited)) return -1;
     if ((mode == 1 || (mode == 2 && K_c > 0)) && (!coarse_G || !coarse_G_norms || K_c <= 0 || L_ivf <= 0))
         return -1;
@@ -2278,7 +2628,7 @@ int jm_jmeans_v2_epoch(
                        qc_packed.data(), c_norms.data(), c_scale.data(), c_bias.data());
         fp32_macs += static_cast<int64_t>(k) * d_pad64 * 2;
     } else {
-        ivf.init_coarse(coarse_G, K_c, d, signs);
+        ivf.init_coarse(coarse_G, K_c, d, signs, d_pad64);
         fp32_macs += static_cast<int64_t>(K_c) * d_pad64 * 2;
         fp32_macs += ivf.rebuild_routing_and_pack(centroids, k, coarse_G, coarse_G_norms, signs);
         fp32_macs += static_cast<int64_t>(k) * d_pad64 * 2;
@@ -2308,7 +2658,7 @@ int jm_jmeans_v2_epoch(
             } else {
                 int8_macs += ivf.assign_batch(
                     qx, x_norms, x_scale, rids, m, L_ivf, R,
-                    cand_ids.data(), cand_dists.data(), nullptr, nullptr
+                    cand_ids.data(), cand_dists.data(), nullptr, nullptr, adaptive_rho
                 );
             }
 
@@ -2382,9 +2732,17 @@ int jm_jmeans_v2_epoch(
     std::vector<float> b_U(static_cast<size_t>(k) * d);
     std::vector<double> b_npos(k), b_spos(k), b_nneg(k), b_sneg(k), b_zsum(k);
     std::vector<int32_t> modal_l2(k, -1);
+    struct TeleportEvent {
+        int32_t batch;
+        int32_t dst;
+        int32_t nb;
+    };
+    std::vector<TeleportEvent> teleport_events;
 
     int batch_idx = 0;
     bool ivf_routing_dirty = false;
+    int64_t stay_matches = 0;
+    int64_t stay_total = 0;
 
     for (int64_t start = 0; start < rows; start += B, ++batch_idx) {
         int64_t m = std::min<int64_t>(B, rows - start);
@@ -2413,8 +2771,21 @@ int jm_jmeans_v2_epoch(
             }
             int8_macs += ivf.assign_batch(
                 qx, x_norms, x_scale, rids, m, L_ivf, 2,
-                bl1.data(), bd1.data(), bl2.data(), bd2.data()
+                bl1.data(), bd1.data(), bl2.data(), bd2.data(), adaptive_rho
             );
+        }
+
+        // Record prev_l1 and measure cluster stability FOR FREE (4 B/pt, zero extra FLOPs)
+        if (io_prev_l1) {
+            int64_t sm = 0;
+            for (int64_t bi = 0; bi < m; ++bi) {
+                int64_t qi = rids[bi];
+                int32_t cur_c = bl1[bi];
+                if (io_prev_l1[qi] == cur_c) ++sm;
+                io_prev_l1[qi] = cur_c;
+            }
+            stay_matches += sm;
+            stay_total += m;
         }
 
         // Bucket-sort batch points by bl1 for lock-free parallel cluster accumulation
@@ -2775,6 +3146,10 @@ int jm_jmeans_v2_epoch(
                     is_donor[src] = 1;
                     is_protected[src] = 1;
                     if (nb_d >= 0 && nb_d < k) is_protected[nb_d] = 1;
+                    if (io_prev_l1) {
+                        teleport_events.push_back({batch_idx, dst, (nb_d >= 0 && nb_d < k && nb_d != dst) ? nb_d : -1});
+                    }
+                    modal_l2[dst] = src;
 
                     ++step_splits;
                     ++n_splits;
@@ -2804,10 +3179,1783 @@ int jm_jmeans_v2_epoch(
         }
     }
 
+    // Backward chronological remap of io_prev_l1 across mid-epoch centroid teleportations:
+    // If cluster `dst` was revived/teleported at the end of batch `b` (with protected local
+    // fallback neighbor `nb`), any point assigned to `dst` in batches <= b must point to
+    // `remap[nb]` (its surviving local Voronoi neighborhood) instead of following `dst`
+    // across space into an unrelated region! O(n) single pass, zero FLOPs, exact under
+    // arbitrary multi-hop teleport chains.
+    if (io_prev_l1 && !teleport_events.empty()) {
+        std::vector<int32_t> remap(k);
+        for (int32_t j = 0; j < k; ++j) remap[j] = j;
+        int64_t ev_ptr = static_cast<int64_t>(teleport_events.size()) - 1;
+        for (int b = batch_idx - 1; b >= 0; --b) {
+            while (ev_ptr >= 0 && teleport_events[ev_ptr].batch == b) {
+                int32_t dst = teleport_events[ev_ptr].dst;
+                int32_t nb = teleport_events[ev_ptr].nb;
+                remap[dst] = (nb >= 0 && nb < k) ? remap[nb] : -1;
+                --ev_ptr;
+            }
+            int64_t b_start = static_cast<int64_t>(b) * B;
+            int64_t b_end = std::min<int64_t>(rows, b_start + B);
+            for (int64_t pos = b_start; pos < b_end; ++pos) {
+                int64_t qi = order[pos];
+                int32_t c = io_prev_l1[qi];
+                if (c >= 0 && c < k) io_prev_l1[qi] = remap[c];
+            }
+        }
+    }
+
+    if (io_points_seen) *io_points_seen = points_seen;
+    if (out_stay_rate) *out_stay_rate = (stay_total > 0) ? (static_cast<double>(stay_matches) / static_cast<double>(stay_total)) : 0.0;
+    if (out_end_step) *out_end_step = step;
+    if (out_n_splits) *out_n_splits = n_splits;
+    if (out_int8_macs) *out_int8_macs = int8_macs;
+    if (out_fp32_macs) *out_fp32_macs = fp32_macs;
+    return 0;
+}
+
+// ============================================================================
+// j-means v3 Algorithmic Kernels:
+//   - jm_project_and_perp: single-read fused (X - mu) @ P + exact FP64 ||x_perp||_2
+//   - jm_matmul_tn: OpenMP-parallel A^T @ B for fast thin randomized SVD
+//   - jm_pscs_assign: Pythagorean & Cauchy-Schwarz Spectral Cascading assignment
+//   - jm_jmeans_v3_pscs_epoch: full fused v3 PSCS EMA + Oja Revival + Polish engine
+// ============================================================================
+
+int jm_project_and_perp(
+    const float* X,
+    int64_t n,
+    int d,
+    const float* mu,
+    const float* P,
+    int d1,
+    float* out_X_par,
+    float* out_x_perp_norm
+) {
+    if (!X || !P || !out_X_par || n <= 0 || d <= 0 || d1 <= 0) return -1;
+    project_and_perp_impl(X, n, d, mu, P, d1, out_X_par, out_x_perp_norm);
+    return 0;
+}
+
+int jm_matmul_tn(
+    const float* A,  // (m, k) row-major
+    const float* B,  // (m, n) row-major
+    int64_t m,
+    int k,
+    int n,
+    float* C         // (k, n) row-major
+) {
+    if (!A || !B || !C || m <= 0 || k <= 0 || n <= 0) return -1;
+    ScopedSingleThreadBlas blas_guard;
+    const int nt = active_threads();
+    const int k_tile = std::max(8, (k + nt - 1) / nt);
+    #pragma omp parallel for schedule(static) num_threads(nt) if(m * static_cast<int64_t>(k) * n >= 1000000LL)
+    for (int k0 = 0; k0 < k; k0 += k_tile) {
+        int mk = std::min(k_tile, k - k0);
+        cblas_sgemm(
+            CblasRowMajor, CblasTrans, CblasNoTrans,
+            mk, n, static_cast<int>(m),
+            1.0f, A + k0, k,
+            B, n,
+            0.0f, C + static_cast<int64_t>(k0) * n, n
+        );
+    }
+    return 0;
+}
+
+int jm_pscs_assign(
+    const float* X,             // (n, d) raw query vectors
+    const float* mu,            // (d,) global mean (nullable if already centered)
+    const float* P,             // (d, d1) orthonormal spectral basis
+    const float* signs_par,     // (d1_pad,) FWHT signs
+    int64_t n,
+    int d,
+    int d1,
+    int d1_pad,
+    const float* C,             // (k, d) centered centroids
+    const float* C_par,         // (k, d1) exact C @ P
+    const float* c_perp_norm,   // (k,) exact ||c_perp||_2
+    const int8_t* qc_par,       // (k16 * d1_pad) pre-packed flat Stage-1 codes (nullable if K_c > 0)
+    const float* cn_par,        // (k16,)
+    const float* sc_par,        // (k16,)
+    const float* bc_par,        // (k16,)
+    int32_t k,
+    int32_t M_shortlist,
+    const float* coarse_G_par,       // (K_c, d1) nullable for flat
+    const float* coarse_G_par_norms, // (K_c,)
+    int32_t K_c,
+    int32_t L_ivf,
+    float adaptive_rho,
+    int need_top2,
+    int32_t* out_l1,
+    float* out_d1,
+    int32_t* out_l2,            // nullable when !need_top2
+    float* out_d2,              // nullable when !need_top2
+    int64_t* out_int8_macs,
+    int64_t* out_fp32_macs,
+    int64_t* out_cs_skipped,
+    int64_t* out_cs_checked
+) {
+    if (!X || !P || !signs_par || !C || !C_par || !c_perp_norm || !out_l1 || !out_d1) return -1;
+    if (n <= 0 || d <= 0 || !is_valid_d_pad(d1, d1_pad) || k <= 0 || M_shortlist < 2) return -1;
+    const bool use_ivf = (K_c > 0 && coarse_G_par && coarse_G_par_norms && L_ivf > 0);
+    if (!use_ivf && (!qc_par || !cn_par || !sc_par || !bc_par)) return -1;
+
+    int64_t int8_macs = 0;
+    int64_t fp32_macs = 0;
+    int64_t cs_skipped = 0;
+    int64_t cs_checked = 0;
+
+    IhcqIvfIndex ivf;
+    if (use_ivf) {
+        ivf.init_coarse(coarse_G_par, K_c, d1, signs_par, d1_pad);
+        fp32_macs += static_cast<int64_t>(K_c) * d1_pad * 2;
+        fp32_macs += ivf.rebuild_routing_and_pack(C_par, k, coarse_G_par, coarse_G_par_norms, signs_par);
+        fp32_macs += static_cast<int64_t>(k) * d1_pad * 2;
+    }
+
+    const int32_t M = std::max<int32_t>(2, std::min<int32_t>(M_shortlist, std::min<int32_t>(k, 64)));
+    const int64_t CHUNK = std::min<int64_t>(n, 32768LL);
+    std::vector<float> X_par(static_cast<size_t>(CHUNK) * d1);
+    std::vector<float> x_perp(CHUNK);
+    std::vector<uint8_t> qx_par(static_cast<size_t>(CHUNK) * d1_pad);
+    std::vector<float> sx_par(CHUNK);
+    std::vector<float> xn_par(CHUNK);
+    std::vector<int32_t> cand_ids(static_cast<size_t>(CHUNK) * M);
+    std::vector<float> cand_dists(static_cast<size_t>(CHUNK) * M);
+
+    for (int64_t start = 0; start < n; start += CHUNK) {
+        int64_t m = std::min<int64_t>(CHUNK, n - start);
+        const float* X_blk = X + start * d;
+
+        project_and_perp_impl(X_blk, m, d, mu, P, d1, X_par.data(), x_perp.data());
+        fp32_macs += m * static_cast<int64_t>(d) * d1;
+
+        jm_ihcq_quantize_x(
+            X_par.data(), nullptr, m, d1, d1_pad, signs_par,
+            qx_par.data(), sx_par.data(), xn_par.data()
+        );
+        fp32_macs += m * static_cast<int64_t>(d1_pad) * 2;
+
+        if (!use_ivf) {
+            ihcq_flat_assign_core(
+                qx_par.data(), xn_par.data(), sx_par.data(), nullptr, m, d1_pad,
+                qc_par, cn_par, sc_par, bc_par,
+                k, M, cand_ids.data(), cand_dists.data(), nullptr, nullptr
+            );
+            int8_macs += m * static_cast<int64_t>(k) * d1_pad;
+        } else {
+            int8_macs += ivf.assign_batch(
+                qx_par.data(), xn_par.data(), sx_par.data(), nullptr, m, L_ivf, M,
+                cand_ids.data(), cand_dists.data(), nullptr, nullptr, adaptive_rho
+            );
+        }
+
+        PscsStats st = pscs_rerank_batch(
+            X_blk, mu, X_par.data(), x_perp.data(), nullptr, m, d, d1,
+            C, C_par, c_perp_norm, k, cand_ids.data(), M, need_top2 != 0,
+            out_l1 + start, out_d1 + start,
+            out_l2 ? (out_l2 + start) : nullptr,
+            out_d2 ? (out_d2 + start) : nullptr
+        );
+        fp32_macs += st.fp32_macs;
+        cs_skipped += st.cs_skipped;
+        cs_checked += st.cs_checked;
+    }
+
+    if (out_int8_macs) *out_int8_macs = int8_macs;
+    if (out_fp32_macs) *out_fp32_macs = fp32_macs;
+    if (out_cs_skipped) *out_cs_skipped = cs_skipped;
+    if (out_cs_checked) *out_cs_checked = cs_checked;
+    return 0;
+}
+
+int jm_jmeans_v3_pscs_epoch(
+    const float* X,             // (n, d) raw full-d data
+    const float* mu,            // (d,) global mean (nullable if already centered)
+    const float* X_par,         // (n, d1) exact (X - mu) @ P
+    const float* x_perp_norm,   // (n,) exact ||x_perp||_2
+    const uint8_t* qx_par,      // (n, d1_pad) IHCQ uint8 codes of X_par
+    const float* xn_par,        // (n,) ||x_par||^2
+    const float* sx_par,        // (n,) IHCQ scale of X_par
+    const float* signs_par,     // (d1_pad,) FWHT signs
+    const float* P,             // (d, d1) orthonormal spectral basis
+    int64_t n,
+    int d,
+    int d1,
+    int d1_pad,
+    const int64_t* order,       // (rows,) permutation of [0, n)
+    int64_t rows,
+    int64_t B,
+    float* centroids,           // (k, d) in centered space (in/out)
+    float* usage,               // (k,) EMA mass
+    double* rem_cost,           // (k,) EMA removal cost
+    float* U,                   // (k, d) Oja direction EMA
+    float* axes,                // (k, d) unit Oja principal axis
+    double* split_stats,        // (k, 5) asymmetric 1D split stats
+    uint8_t* visited,           // (k,)
+    int32_t k,
+    int mode,                   // 0=Flat PSCS EMA, 1=IVF PSCS EMA, 2=Stationary PSCS Exact Polish
+    int32_t M_shortlist,        // Stage-1 shortlist size M in [2, 64]
+    int do_revival,
+    int check_every,
+    double gain_margin,
+    int64_t min_revival_points,
+    int64_t* io_points_seen,
+    const float* coarse_G_par,       // (K_c, d1) coarse centers in d1 subspace (nullable when flat)
+    const float* coarse_G_par_norms, // (K_c,)
+    int32_t K_c,
+    int32_t L_ivf,
+    float adaptive_rho,
+    double alpha0,
+    int32_t start_step,
+    int32_t total_steps,
+    // Optional stationary pass outputs (mode == 2)
+    double* polish_sums,        // (k, d) FP64 sums in centered space
+    int64_t* polish_counts,     // (k,) int64 counts
+    int64_t* out_labels,        // (n,) optional final assignments
+    // Output counters
+    int32_t* out_end_step,
+    int32_t* out_n_splits,
+    int64_t* out_int8_macs,
+    int64_t* out_fp32_macs,
+    int64_t* out_cs_skipped,
+    int64_t* out_cs_checked
+) {
+    if (!X || !X_par || !x_perp_norm || !qx_par || !xn_par || !sx_par || !signs_par || !P || !order || !centroids || !usage)
+        return -1;
+    if (n <= 0 || d <= 0 || !is_valid_d_pad(d1, d1_pad) || rows <= 0 || B <= 0 || k <= 0) return -1;
+    if (do_revival && (check_every <= 0 || !rem_cost || !U || !axes || !split_stats || !visited)) return -1;
+    if ((mode == 1 || (mode == 2 && K_c > 0)) && (!coarse_G_par || !coarse_G_par_norms || K_c <= 0 || L_ivf <= 0))
+        return -1;
+    if (mode == 2 && (!polish_sums || !polish_counts)) return -1;
+
+    const int nt = active_threads();
+    const bool use_ivf = (mode == 1) || (mode == 2 && K_c > 0);
+    const int32_t M = std::max<int32_t>(2, std::min<int32_t>(M_shortlist, std::min<int32_t>(k, 64)));
+
+    int64_t int8_macs = 0;
+    int64_t fp32_macs = 0;
+    int64_t cs_skipped = 0;
+    int64_t cs_checked = 0;
+    int32_t step = start_step;
+    int32_t n_splits = 0;
+    int64_t points_seen = io_points_seen ? *io_points_seen : 0;
+
+    // Project initial centroids to d1-dim subspace + compute exact ||c_perp||_2
+    std::vector<float> C_par(static_cast<size_t>(k) * d1);
+    std::vector<float> c_perp_norm(k);
+    project_and_perp_impl(centroids, k, d, nullptr, P, d1, C_par.data(), c_perp_norm.data());
+    fp32_macs += static_cast<int64_t>(k) * d * d1;
+
+    const int32_t n_tiles = (k + 15) / 16;
+    const int32_t k16 = n_tiles * 16;
+    std::vector<int8_t> qc_par;
+    std::vector<float> cn_par, sc_par, bc_par;
+    IhcqIvfIndex ivf;
+
+    if (!use_ivf) {
+        qc_par.resize(static_cast<size_t>(n_tiles) * 16 * d1_pad);
+        cn_par.resize(k16);
+        sc_par.resize(k16);
+        bc_par.resize(k16);
+        jm_ihcq_pack_c(
+            C_par.data(), nullptr, k, d1, d1_pad, signs_par,
+            qc_par.data(), cn_par.data(), sc_par.data(), bc_par.data()
+        );
+        fp32_macs += static_cast<int64_t>(k) * d1_pad * 2;
+    } else {
+        ivf.init_coarse(coarse_G_par, K_c, d1, signs_par, d1_pad);
+        fp32_macs += static_cast<int64_t>(K_c) * d1_pad * 2;
+        fp32_macs += ivf.rebuild_routing_and_pack(C_par.data(), k, coarse_G_par, coarse_G_par_norms, signs_par);
+        fp32_macs += static_cast<int64_t>(k) * d1_pad * 2;
+    }
+
+    // ---- Mode 2: Stationary Exact PSCS Polish (prunes against Top-1 b1!) ----
+    if (mode == 2) {
+        std::memset(polish_sums, 0, static_cast<size_t>(k) * d * sizeof(double));
+        std::memset(polish_counts, 0, static_cast<size_t>(k) * sizeof(int64_t));
+
+        const int64_t CHUNK = std::min<int64_t>(rows, std::max<int64_t>(B, 32768LL));
+        std::vector<int32_t> cand_ids(static_cast<size_t>(CHUNK) * M);
+        std::vector<float> cand_dists(static_cast<size_t>(CHUNK) * M);
+        std::vector<int32_t> best_l1(CHUNK);
+        std::vector<float> best_d1(CHUNK);
+
+        for (int64_t start = 0; start < rows; start += CHUNK) {
+            int64_t m = std::min<int64_t>(CHUNK, rows - start);
+            const int64_t* rids = order + start;
+
+            if (!use_ivf) {
+                ihcq_flat_assign_core(
+                    qx_par, xn_par, sx_par, rids, m, d1_pad,
+                    qc_par.data(), cn_par.data(), sc_par.data(), bc_par.data(),
+                    k, M, cand_ids.data(), cand_dists.data(), nullptr, nullptr
+                );
+                int8_macs += m * static_cast<int64_t>(k) * d1_pad;
+            } else {
+                int8_macs += ivf.assign_batch(
+                    qx_par, xn_par, sx_par, rids, m, L_ivf, M,
+                    cand_ids.data(), cand_dists.data(), nullptr, nullptr, adaptive_rho
+                );
+            }
+
+            PscsStats st = pscs_rerank_batch(
+                X, mu, X_par, x_perp_norm, rids, m, d, d1,
+                centroids, C_par.data(), c_perp_norm.data(), k,
+                cand_ids.data(), M, false,
+                best_l1.data(), best_d1.data(), nullptr, nullptr
+            );
+            fp32_macs += st.fp32_macs;
+            cs_skipped += st.cs_skipped;
+            cs_checked += st.cs_checked;
+
+            if (out_labels) {
+                for (int64_t bi = 0; bi < m; ++bi) out_labels[rids[bi]] = best_l1[bi];
+            }
+
+            std::vector<int32_t> cnt(k, 0);
+            for (int64_t bi = 0; bi < m; ++bi) cnt[best_l1[bi]]++;
+            std::vector<int32_t> off(k + 1, 0);
+            for (int32_t c = 0; c < k; ++c) off[c + 1] = off[c] + cnt[c];
+            std::vector<int32_t> ord(off[k]);
+            std::vector<int32_t> cur = off;
+            for (int64_t bi = 0; bi < m; ++bi) ord[cur[best_l1[bi]]++] = static_cast<int32_t>(bi);
+
+            #pragma omp parallel for schedule(dynamic, 16) num_threads(nt) if(m >= 2048)
+            for (int32_t c = 0; c < k; ++c) {
+                int32_t s = off[c], e = off[c + 1];
+                if (s == e) continue;
+                polish_counts[c] += static_cast<int64_t>(e - s);
+                double* pdst = polish_sums + static_cast<int64_t>(c) * d;
+                if (mu) {
+                    for (int32_t p = s; p < e; ++p) {
+                        const float* xr = X + rids[ord[p]] * d;
+                        for (int l = 0; l < d; ++l) {
+                            pdst[l] += static_cast<double>(xr[l]) - static_cast<double>(mu[l]);
+                        }
+                    }
+                } else {
+                    for (int32_t p = s; p < e; ++p) {
+                        const float* xr = X + rids[ord[p]] * d;
+                        for (int l = 0; l < d; ++l) pdst[l] += static_cast<double>(xr[l]);
+                    }
+                }
+            }
+            fp32_macs += m * d;
+        }
+
+        if (out_end_step) *out_end_step = step;
+        if (out_n_splits) *out_n_splits = 0;
+        if (out_int8_macs) *out_int8_macs = int8_macs;
+        if (out_fp32_macs) *out_fp32_macs = fp32_macs;
+        if (out_cs_skipped) *out_cs_skipped = cs_skipped;
+        if (out_cs_checked) *out_cs_checked = cs_checked;
+        return 0;
+    }
+
+    // ---- Modes 0 & 1: Exact-Full-d PSCS Streaming EMA + Profit-Gated Asymmetric Oja Revival ----
+    std::vector<int32_t> cand_ids(static_cast<size_t>(B) * M);
+    std::vector<float> cand_dists(static_cast<size_t>(B) * M);
+    std::vector<int32_t> bl1(B), bl2(B);
+    std::vector<float> bd1(B), bd2(B);
+    std::vector<float> b_sums(static_cast<size_t>(k) * d);
+    std::vector<float> b_counts(k);
+    std::vector<double> b_rem(k);
+    std::vector<float> b_U(static_cast<size_t>(k) * d);
+    std::vector<double> b_npos(k), b_spos(k), b_nneg(k), b_sneg(k), b_zsum(k);
+    std::vector<int32_t> modal_l2(k, -1);
+
+    int batch_idx = 0;
+    bool ivf_routing_dirty = false;
+
+    for (int64_t start = 0; start < rows; start += B, ++batch_idx) {
+        int64_t m = std::min<int64_t>(B, rows - start);
+        const int64_t* rids = order + start;
+
+        // Refresh subspace centroids & packed Stage-1 index for batch_idx > 0
+        if (batch_idx > 0) {
+            project_and_perp_impl(centroids, k, d, nullptr, P, d1, C_par.data(), c_perp_norm.data());
+            fp32_macs += static_cast<int64_t>(k) * d * d1;
+            if (!use_ivf) {
+                jm_ihcq_pack_c(
+                    C_par.data(), nullptr, k, d1, d1_pad, signs_par,
+                    qc_par.data(), cn_par.data(), sc_par.data(), bc_par.data()
+                );
+                fp32_macs += static_cast<int64_t>(k) * d1_pad * 2;
+            } else {
+                if (ivf_routing_dirty || (batch_idx % 8 == 0)) {
+                    fp32_macs += ivf.rebuild_routing_and_pack(
+                        C_par.data(), k, coarse_G_par, coarse_G_par_norms, signs_par
+                    );
+                    fp32_macs += static_cast<int64_t>(k) * d1_pad * 2;
+                    ivf_routing_dirty = false;
+                } else {
+                    ivf.repack_buckets_only(C_par.data(), signs_par);
+                    fp32_macs += static_cast<int64_t>(k) * d1_pad * 2;
+                }
+            }
+        }
+
+        // Stage 1: d1-dim Subspace Screening (Flat or Adaptive-Margin IVF) -> Top-M candidates
+        if (!use_ivf) {
+            ihcq_flat_assign_core(
+                qx_par, xn_par, sx_par, rids, m, d1_pad,
+                qc_par.data(), cn_par.data(), sc_par.data(), bc_par.data(),
+                k, M, cand_ids.data(), cand_dists.data(), nullptr, nullptr
+            );
+            int8_macs += m * static_cast<int64_t>(k) * d1_pad;
+        } else {
+            int8_macs += ivf.assign_batch(
+                qx_par, xn_par, sx_par, rids, m, L_ivf, M,
+                cand_ids.data(), cand_dists.data(), nullptr, nullptr, adaptive_rho
+            );
+        }
+
+        // Stage 2: Exact Pythagorean + Cauchy-Schwarz Pruned Full-d Top-2 Verification
+        PscsStats st = pscs_rerank_batch(
+            X, mu, X_par, x_perp_norm, rids, m, d, d1,
+            centroids, C_par.data(), c_perp_norm.data(), k,
+            cand_ids.data(), M, true,
+            bl1.data(), bd1.data(), bl2.data(), bd2.data()
+        );
+        fp32_macs += st.fp32_macs;
+        cs_skipped += st.cs_skipped;
+        cs_checked += st.cs_checked;
+
+        // Bucket-sort batch points by bl1 for lock-free parallel cluster accumulation
+        std::vector<int32_t> cnt(k, 0);
+        for (int64_t bi = 0; bi < m; ++bi) {
+            int32_t c = bl1[bi];
+            if (c >= 0 && c < k) cnt[c]++;
+        }
+        std::vector<int32_t> off(k + 1, 0);
+        for (int32_t c = 0; c < k; ++c) off[c + 1] = off[c] + cnt[c];
+        std::vector<int32_t> ord(off[k]);
+        std::vector<int32_t> cur = off;
+        for (int64_t bi = 0; bi < m; ++bi) {
+            int32_t c = bl1[bi];
+            if (c >= 0 && c < k) ord[cur[c]++] = static_cast<int32_t>(bi);
+        }
+
+        #pragma omp parallel for schedule(dynamic, 16) num_threads(nt) if(m >= 2048)
+        for (int32_t c = 0; c < k; ++c) {
+            int32_t s = off[c], e = off[c + 1];
+            b_counts[c] = static_cast<float>(e - s);
+            if (s == e) {
+                if (do_revival) {
+                    b_rem[c] = 0.0;
+                    b_npos[c] = b_spos[c] = b_nneg[c] = b_sneg[c] = b_zsum[c] = 0.0;
+                }
+                continue;
+            }
+            visited[c] = 1;
+            float* sdst = b_sums.data() + static_cast<int64_t>(c) * d;
+            std::memset(sdst, 0, static_cast<size_t>(d) * sizeof(float));
+
+            if (!do_revival) {
+                for (int32_t p = s; p < e; ++p) {
+                    const float* xr = X + rids[ord[p]] * d;
+                    if (mu) {
+                        for (int l = 0; l < d; ++l) sdst[l] += xr[l] - mu[l];
+                    } else {
+                        for (int l = 0; l < d; ++l) sdst[l] += xr[l];
+                    }
+                }
+            } else {
+                const float* cc = centroids + static_cast<int64_t>(c) * d;
+                const float* ax = axes + static_cast<int64_t>(c) * d;
+                float* udst = b_U.data() + static_cast<int64_t>(c) * d;
+                std::memset(udst, 0, static_cast<size_t>(d) * sizeof(float));
+                double z_pivot = split_stats[static_cast<size_t>(c) * 5 + 4];
+                double rem = 0.0, npos = 0.0, spos = 0.0, nneg = 0.0, sneg = 0.0, zsum = 0.0;
+                int32_t maj_l2 = -1, maj_cnt = 0;
+
+                for (int32_t p = s; p < e; ++p) {
+                    int32_t bi = ord[p];
+                    const float* xr = X + rids[bi] * d;
+                    double diff = static_cast<double>(bd2[bi]) - static_cast<double>(bd1[bi]);
+                    if (diff > 0.0) rem += diff;
+
+                    int32_t sec = bl2[bi];
+                    if (maj_cnt == 0) { maj_l2 = sec; maj_cnt = 1; }
+                    else if (sec == maj_l2) maj_cnt++;
+                    else maj_cnt--;
+
+                    double proj = 0.0;
+                    if (mu) {
+                        for (int l = 0; l < d; ++l) {
+                            float xc = xr[l] - mu[l];
+                            sdst[l] += xc;
+                            proj += static_cast<double>(xc - cc[l]) * static_cast<double>(ax[l]);
+                        }
+                        float pf = static_cast<float>(proj);
+                        for (int l = 0; l < d; ++l) {
+                            udst[l] += pf * ((xr[l] - mu[l]) - cc[l]);
+                        }
+                    } else {
+                        for (int l = 0; l < d; ++l) {
+                            float xc = xr[l];
+                            sdst[l] += xc;
+                            proj += static_cast<double>(xc - cc[l]) * static_cast<double>(ax[l]);
+                        }
+                        float pf = static_cast<float>(proj);
+                        for (int l = 0; l < d; ++l) {
+                            udst[l] += pf * (xr[l] - cc[l]);
+                        }
+                    }
+                    zsum += proj;
+                    if (proj > z_pivot) { npos += 1.0; spos += proj; }
+                    else { nneg += 1.0; sneg += proj; }
+                }
+                b_rem[c] = rem;
+                b_npos[c] = npos; b_spos[c] = spos;
+                b_nneg[c] = nneg; b_sneg[c] = sneg;
+                b_zsum[c] = zsum;
+                if (maj_l2 >= 0) modal_l2[c] = maj_l2;
+            }
+        }
+        fp32_macs += m * static_cast<int64_t>(d) * (do_revival ? 4 : 1);
+
+        // Cosine learning-rate schedule
+        double frac = std::min<double>(static_cast<double>(step), static_cast<double>(total_steps))
+                      / static_cast<double>(std::max<int32_t>(1, total_steps));
+        double cosv = 0.5 * (1.0 + std::cos(3.14159265358979323846 * frac));
+        double alpha = std::min(1.0, std::max(1e-6, alpha0 * (0.1 + 0.9 * cosv)));
+        double decay = 1.0 - alpha;
+        float f_alpha = static_cast<float>(alpha);
+        float f_decay = static_cast<float>(decay);
+
+        #pragma omp parallel for schedule(static) num_threads(nt) if(k >= 64)
+        for (int32_t j = 0; j < k; ++j) {
+            float cnt_j = b_counts[j];
+            if (do_revival) {
+                rem_cost[j] = decay * rem_cost[j] + alpha * b_rem[j];
+                double* ss = split_stats + static_cast<size_t>(j) * 5;
+                ss[0] = decay * ss[0] + alpha * b_npos[j];
+                ss[1] = decay * ss[1] + alpha * b_spos[j];
+                ss[2] = decay * ss[2] + alpha * b_nneg[j];
+                ss[3] = decay * ss[3] + alpha * b_sneg[j];
+                if (cnt_j > 0.0f) {
+                    double batch_zm = b_zsum[j] / static_cast<double>(cnt_j);
+                    ss[4] = decay * ss[4] + alpha * batch_zm;
+                }
+                float* Uj = U + static_cast<int64_t>(j) * d;
+                if (cnt_j > 0.0f) {
+                    const float* bUj = b_U.data() + static_cast<int64_t>(j) * d;
+                    double un = 0.0;
+                    for (int l = 0; l < d; ++l) {
+                        float v = f_decay * Uj[l] + f_alpha * bUj[l];
+                        Uj[l] = v;
+                        un += static_cast<double>(v) * static_cast<double>(v);
+                    }
+                    if (un > 1e-24) {
+                        float inv = static_cast<float>(1.0 / std::sqrt(un));
+                        float* axj = axes + static_cast<int64_t>(j) * d;
+                        for (int l = 0; l < d; ++l) axj[l] = Uj[l] * inv;
+                    }
+                } else {
+                    for (int l = 0; l < d; ++l) Uj[l] *= f_decay;
+                }
+            }
+
+            usage[j] *= f_decay;
+            if (cnt_j > 0.0f) {
+                float* cj = centroids + static_cast<int64_t>(j) * d;
+                const float* sj = b_sums.data() + static_cast<int64_t>(j) * d;
+                float inv_c = 1.0f / cnt_j;
+                if (alpha >= 0.999999) {
+                    usage[j] = cnt_j;
+                    for (int l = 0; l < d; ++l) cj[l] = sj[l] * inv_c;
+                } else {
+                    float mass = usage[j] + f_alpha * cnt_j;
+                    float w = (f_alpha * cnt_j) / mass;
+                    for (int l = 0; l < d; ++l) {
+                        cj[l] += w * (sj[l] * inv_c - cj[l]);
+                    }
+                    usage[j] = mass;
+                }
+            }
+        }
+        fp32_macs += static_cast<int64_t>(k) * d * (do_revival ? 3 : 1);
+
+        points_seen += m;
+        step += 1;
+
+        // Profit-Gated Asymmetric Oja Revival
+        if (do_revival && (step % check_every == 0) && (step < total_steps)) {
+            const bool allow_empty_kill = (points_seen >= min_revival_points);
+            std::vector<double> vis_rem;
+            vis_rem.reserve(k);
+            for (int32_t j = 0; j < k; ++j) {
+                if (visited[j]) vis_rem.push_back(rem_cost[j]);
+            }
+            double med_r = 0.0;
+            if (!vis_rem.empty()) {
+                size_t mid = vis_rem.size() / 2;
+                std::nth_element(vis_rem.begin(), vis_rem.begin() + mid, vis_rem.end());
+                med_r = vis_rem[mid];
+            }
+
+            std::vector<double> gain(k, 0.0);
+            std::vector<double> mu_pos(k, 0.0), mu_neg(k, 0.0);
+            for (int32_t j = 0; j < k; ++j) {
+                if (usage[j] <= 1e-6f || !visited[j]) continue;
+                const double* ss = split_stats + static_cast<size_t>(j) * 5;
+                double np = ss[0], sp = ss[1], nn = ss[2], sn = ss[3];
+                const float* Uj = U + static_cast<int64_t>(j) * d;
+                double un2 = 0.0;
+                for (int l = 0; l < d; ++l) un2 += static_cast<double>(Uj[l]) * static_cast<double>(Uj[l]);
+                double un = std::sqrt(un2);
+                double g_oja = (2.0 / 3.14159265358979323846) * un;
+
+                if (np > 1e-6 && nn > 1e-6) {
+                    double mp = sp / np;
+                    double mn = sn / nn;
+                    double ntot = np + nn;
+                    double zbar = (sp + sn) / ntot;
+                    double g_1d = (np * nn / ntot) * (mp - mn) * (mp - mn);
+                    double g_use = std::max(g_1d, g_oja);
+                    if (std::isfinite(g_use) && g_use > 0.0) {
+                        gain[j] = g_use;
+                        if (std::fabs(mp - mn) > 1e-5) {
+                            mu_pos[j] = mp - zbar;
+                            mu_neg[j] = mn - zbar;
+                        } else if (usage[j] > 0.0f) {
+                            double spread = std::sqrt(2.0 * un / (3.14159265358979323846 * usage[j]));
+                            mu_pos[j] = spread;
+                            mu_neg[j] = -spread;
+                        }
+                    }
+                } else if (std::isfinite(g_oja) && g_oja > 0.0 && usage[j] > 0.0f) {
+                    double spread = std::sqrt(2.0 * un / (3.14159265358979323846 * usage[j]));
+                    gain[j] = g_oja;
+                    mu_pos[j] = spread;
+                    mu_neg[j] = -spread;
+                }
+            }
+
+            std::vector<int32_t> cands;
+            cands.reserve(k / 4);
+            for (int32_t j = 0; j < k; ++j) {
+                bool is_dead = (!visited[j]) || (usage[j] <= 1e-5f) || (rem_cost[j] <= 0.0);
+                if (is_dead && allow_empty_kill) {
+                    cands.push_back(j);
+                } else if (!is_dead && visited[j] && med_r > 0.0 && rem_cost[j] < 0.3 * med_r) {
+                    cands.push_back(j);
+                }
+            }
+
+            if (!cands.empty()) {
+                std::stable_sort(cands.begin(), cands.end(), [&](int32_t a, int32_t b) {
+                    bool da = (!visited[a]) || (usage[a] <= 1e-5f) || (rem_cost[a] <= 0.0);
+                    bool db = (!visited[b]) || (usage[b] <= 1e-5f) || (rem_cost[b] <= 0.0);
+                    if (da != db) return da > db;
+                    return rem_cost[a] < rem_cost[b];
+                });
+
+                std::vector<int32_t> donors;
+                donors.reserve(k);
+                for (int32_t j = 0; j < k; ++j) {
+                    if (gain[j] > 0.0) donors.push_back(j);
+                }
+                std::stable_sort(donors.begin(), donors.end(), [&](int32_t a, int32_t b) {
+                    return gain[a] > gain[b];
+                });
+
+                std::vector<uint8_t> is_removed(k, 0);
+                std::vector<uint8_t> is_protected(k, 0);
+                std::vector<uint8_t> is_donor(k, 0);
+                size_t ci = 0, di = 0;
+                int32_t max_step_splits = std::max<int32_t>(8, k / 2);
+                int32_t step_splits = 0;
+
+                while (ci < cands.size() && di < donors.size() && step_splits < max_step_splits) {
+                    int32_t dst = cands[ci];
+                    if (is_removed[dst] || is_protected[dst]) { ++ci; continue; }
+                    int32_t src = donors[di];
+                    if (is_removed[src] || is_donor[src]) { ++di; continue; }
+                    if (src == dst) { ++ci; continue; }
+
+                    bool dst_dead = (!visited[dst]) || (usage[dst] <= 1e-5f) || (rem_cost[dst] <= 0.0);
+                    if (!dst_dead && gain[src] <= gain_margin * rem_cost[dst]) {
+                        break;
+                    }
+
+                    int32_t nb_d = modal_l2[dst];
+                    if (nb_d >= 0 && nb_d < k && is_removed[nb_d]) { ++ci; continue; }
+
+                    const float* ax = axes + static_cast<int64_t>(src) * d;
+                    float* c_src = centroids + static_cast<int64_t>(src) * d;
+                    float* c_dst = centroids + static_cast<int64_t>(dst) * d;
+                    double mp = mu_pos[src], mn = mu_neg[src];
+                    if (std::fabs(mp - mn) < 1e-7) { mp = 1e-4; mn = -1e-4; }
+                    for (int l = 0; l < d; ++l) {
+                        double base = static_cast<double>(c_src[l]);
+                        double a = static_cast<double>(ax[l]);
+                        c_src[l] = static_cast<float>(base + mn * a);
+                        c_dst[l] = static_cast<float>(base + mp * a);
+                    }
+                    bool same = true;
+                    for (int l = 0; l < d; ++l) {
+                        if (c_src[l] != c_dst[l]) { same = false; break; }
+                    }
+                    if (same) {
+                        c_dst[0] = std::nextafter(c_dst[0], std::numeric_limits<float>::infinity());
+                    }
+
+                    usage[src] *= 0.5f;
+                    usage[dst] = usage[src];
+                    rem_cost[src] *= 0.5;
+                    rem_cost[dst] = rem_cost[src];
+                    visited[dst] = 1;
+
+                    float* Us = U + static_cast<int64_t>(src) * d;
+                    float* Ud = U + static_cast<int64_t>(dst) * d;
+                    for (int l = 0; l < d; ++l) {
+                        float v = Us[l] * 0.5f;
+                        Us[l] = v;
+                        Ud[l] = v;
+                    }
+                    std::memcpy(axes + static_cast<int64_t>(dst) * d, ax, static_cast<size_t>(d) * sizeof(float));
+
+                    double* ss_s = split_stats + static_cast<size_t>(src) * 5;
+                    double* ss_d = split_stats + static_cast<size_t>(dst) * 5;
+                    for (int q = 0; q < 5; ++q) { ss_s[q] = 0.0; ss_d[q] = 0.0; }
+
+                    ivf_routing_dirty = true;
+                    is_removed[dst] = 1;
+                    is_donor[src] = 1;
+                    is_protected[src] = 1;
+                    if (nb_d >= 0 && nb_d < k) is_protected[nb_d] = 1;
+                    modal_l2[dst] = src;
+
+                    ++step_splits;
+                    ++n_splits;
+                    ++ci;
+                    ++di;
+                }
+            }
+        }
+    }
+
     if (io_points_seen) *io_points_seen = points_seen;
     if (out_end_step) *out_end_step = step;
     if (out_n_splits) *out_n_splits = n_splits;
     if (out_int8_macs) *out_int8_macs = int8_macs;
+    if (out_fp32_macs) *out_fp32_macs = fp32_macs;
+    if (out_cs_skipped) *out_cs_skipped = cs_skipped;
+    if (out_cs_checked) *out_cs_checked = cs_checked;
+    return 0;
+}
+
+// ============================================================================
+// j-means v3 Pillar 1: Voronoi-Neighbor Graph Local Refinement (VNL)
+//
+// Breaks the O(n * k * d) refinement barrier down to O(n * M * d) (O(1) in k!):
+//   1. jm_centroid_knn_ihcq: builds centroid-to-centroid Top-M neighbor graph
+//      nbrs[k, M] (guaranteeing nbrs[j, 0] == j) via exact SGEMM (small k) or
+//      IHCQ VNNI / IVF (large k, 2-20ms even at k=16384!).
+//   2. jm_vnl_lloyd_pass: counting-sorts all n points by prev_l1[i] and executes
+//      100% contiguous L1/L2-resident per-cluster cblas_sgemm(m_j, M, d) inside
+//      OpenMP, with exact FP64 centroid updates, optional Stability-Damped SOR,
+//      and optional 1-shot Profit-Gated Asymmetric Split/Revival with fallback
+//      re-pointing (zero stranded points!).
+// ============================================================================
+
+int jm_centroid_knn_ihcq(
+    const float* C,       // (k, d) centered centroids
+    int32_t k,
+    int d,
+    int32_t M,            // neighbor count in [2, min(k, 64)]
+    const float* signs,   // (d_pad,) FWHT signs (nullable if small k exact path)
+    int d_pad,            // round_up_ihcq(d) or round_up_64(d)
+    const float* coarse_G,       // (K_c, d) optional coarse centers for IVF centroid KNN
+    const float* coarse_G_norms, // (K_c,)
+    int32_t K_c,
+    int32_t L_ivf,
+    int32_t* out_nbrs,    // (k, M) row-major
+    int64_t* out_int8_macs,
+    int64_t* out_fp32_macs
+) {
+    if (!C || !out_nbrs || k <= 0 || d <= 0 || M < 1) return -1;
+    const int32_t M_use = std::min<int32_t>(M, std::min<int32_t>(k, 64));
+    int64_t int8_macs = 0;
+    int64_t fp32_macs = 0;
+
+    std::vector<float> tmp_d(static_cast<size_t>(k) * M_use);
+    const int64_t exact_cost = static_cast<int64_t>(k) * static_cast<int64_t>(k) * static_cast<int64_t>(d);
+
+    if (k <= M_use) {
+        for (int32_t j = 0; j < k; ++j) {
+            out_nbrs[static_cast<int64_t>(j) * M + 0] = j;
+            int32_t pos = 1;
+            for (int32_t c = 0; c < k && pos < M; ++c) {
+                if (c != j) out_nbrs[static_cast<int64_t>(j) * M + pos++] = c;
+            }
+            for (; pos < M; ++pos) out_nbrs[static_cast<int64_t>(j) * M + pos] = j;
+        }
+        if (out_int8_macs) *out_int8_macs = 0;
+        if (out_fp32_macs) *out_fp32_macs = 0;
+        return 0;
+    }
+
+    if (!signs || exact_cost <= 200000000LL) {
+        // Exact FP32 SGEMM centroid-to-centroid KNN (<2ms)
+        std::vector<float> cn(k);
+        jm_row_norms_sq(C, k, d, cn.data());
+        jm_exact_assign_topk(C, cn.data(), k, d, C, cn.data(), k, M_use, out_nbrs, tmp_d.data());
+        fp32_macs += exact_cost + static_cast<int64_t>(k) * d;
+    } else {
+        if (!is_valid_d_pad(d, d_pad)) return -1;
+        std::vector<uint8_t> qc_x(static_cast<size_t>(k) * d_pad);
+        std::vector<float> sx(k), xn(k);
+        jm_ihcq_quantize_x(C, nullptr, k, d, d_pad, signs, qc_x.data(), sx.data(), xn.data());
+        fp32_macs += static_cast<int64_t>(k) * d_pad * 2;
+
+        const bool use_ivf = (K_c > 0 && coarse_G && coarse_G_norms && L_ivf > 0 && k >= 4096);
+        if (!use_ivf) {
+            const int32_t k16 = ((k + 15) / 16) * 16;
+            std::vector<int8_t> qc_pk(static_cast<size_t>(k16) * d_pad);
+            std::vector<float> cn(k16), sc(k16), bc(k16);
+            jm_ihcq_pack_c(C, nullptr, k, d, d_pad, signs, qc_pk.data(), cn.data(), sc.data(), bc.data());
+            fp32_macs += static_cast<int64_t>(k) * d_pad * 2;
+            ihcq_flat_assign_core(
+                qc_x.data(), xn.data(), sx.data(), nullptr, k, d_pad,
+                qc_pk.data(), cn.data(), sc.data(), bc.data(),
+                k, M_use, out_nbrs, tmp_d.data(), nullptr, nullptr
+            );
+            int8_macs += static_cast<int64_t>(k) * static_cast<int64_t>(k) * d_pad;
+        } else {
+            IhcqIvfIndex ivf;
+            ivf.init_coarse(coarse_G, K_c, d, signs, d_pad);
+            fp32_macs += static_cast<int64_t>(K_c) * d_pad * 2;
+            fp32_macs += ivf.rebuild_routing_and_pack(C, k, coarse_G, coarse_G_norms, signs);
+            fp32_macs += static_cast<int64_t>(k) * d_pad * 2;
+            int32_t L_knn = std::min<int32_t>(K_c, std::max<int32_t>(L_ivf, 12));
+            int8_macs += ivf.assign_batch(
+                qc_x.data(), xn.data(), sx.data(), nullptr, k, L_knn, M_use,
+                out_nbrs, tmp_d.data(), nullptr, nullptr, 0.0f
+            );
+        }
+    }
+
+    // Guarantee self (j) is at slot 0 and all M entries are valid distinct IDs
+    const int nt = active_threads();
+    #pragma omp parallel for schedule(static) num_threads(nt) if(k >= 256)
+    for (int32_t j = 0; j < k; ++j) {
+        int32_t* row = out_nbrs + static_cast<int64_t>(j) * M;
+        // Shift if M_use < M (if caller requested M > M_use, shouldn't happen for M <= 64)
+        int pos_self = -1;
+        for (int32_t r = 0; r < M_use; ++r) {
+            if (row[r] == j) { pos_self = r; break; }
+        }
+        if (pos_self > 0) {
+            for (int32_t r = pos_self; r > 0; --r) row[r] = row[r - 1];
+            row[0] = j;
+        } else if (pos_self < 0) {
+            for (int32_t r = M_use - 1; r > 0; --r) row[r] = row[r - 1];
+            row[0] = j;
+        }
+        for (int32_t r = 0; r < M_use; ++r) {
+            if (row[r] < 0 || row[r] >= k) row[r] = j;
+        }
+        for (int32_t r = M_use; r < M; ++r) row[r] = j;
+    }
+
+    if (out_int8_macs) *out_int8_macs = int8_macs;
+    if (out_fp32_macs) *out_fp32_macs = fp32_macs;
+    return 0;
+}
+
+int jm_vnl_lloyd_pass(
+    const float* X,          // (n, d) raw data
+    const float* mu,         // (d,) global mean (nullable if already centered)
+    int64_t n,
+    int d,
+    float* centroids,        // (k, d) centered centroids (in/out)
+    float* axes,             // (k, d) unit principal axes (nullable when !do_revival)
+    int32_t k,
+    const int32_t* nbrs,     // (k, M) Voronoi neighbor centroid IDs (nbrs[j,0] == j)
+    int32_t M,
+    int32_t* io_prev_l1,     // (n,) input: prior cluster assignment; output: updated assignment
+    int do_revival,          // 1 to run exact 1-shot Profit-Gated Asymmetric Split/Revival
+    double gain_margin,      // e.g. 1.05
+    float sor_omega,         // > 0 enables Stability-Damped SOR (e.g. 0.25f); 0.0f = pure exact Lloyd
+    int64_t* out_labels,     // (n,) optional int64 copy of final assignments (nullable)
+    int64_t* out_counts,     // (k,) optional int64 cluster counts (nullable)
+    double* out_stay_rate,   // nullable
+    int32_t* out_n_splits,   // nullable
+    int64_t* out_fp32_macs   // nullable
+) {
+    if (!X || !centroids || !nbrs || !io_prev_l1 || n <= 0 || d <= 0 || k <= 0 || M < 1) return -1;
+    if (do_revival && !axes) return -1;
+
+    const int nt = active_threads();
+    int64_t fp32_macs = 0;
+
+    // 1. Precompute exact FP64 squared norms of centered centroids
+    std::vector<float> c_norms(k);
+    jm_row_norms_sq(centroids, k, d, c_norms.data());
+    fp32_macs += static_cast<int64_t>(k) * d;
+
+    // 2. Counting-sort all n points by io_prev_l1[i] in [0, k)
+    std::vector<int32_t> pcnt(k, 0);
+    for (int64_t i = 0; i < n; ++i) {
+        int32_t c = io_prev_l1[i];
+        if (c < 0 || c >= k) { c = 0; io_prev_l1[i] = 0; }
+        pcnt[c]++;
+    }
+    std::vector<int64_t> poff(k + 1, 0);
+    for (int32_t c = 0; c < k; ++c) poff[c + 1] = poff[c] + pcnt[c];
+    std::vector<int64_t> pord(n);
+    std::vector<int64_t> pcur = poff;
+    for (int64_t i = 0; i < n; ++i) {
+        pord[pcur[io_prev_l1[i]]++] = i;
+    }
+
+    // 3. Per-cluster contiguous L1/L2-resident SGEMM over M Voronoi neighbors!
+    std::vector<int32_t> new_l1(n, 0);
+    std::vector<int32_t> new_l2;
+    std::vector<float> margin_d;
+    if (do_revival) {
+        new_l2.resize(n, (k > 1) ? 1 : 0);
+        margin_d.resize(n, 0.0f);
+    }
+
+    int64_t stay_matches = 0;
+    {
+        ScopedSingleThreadBlas blas_guard;
+        constexpr int64_t QT = 128;
+        #pragma omp parallel reduction(+:stay_matches) num_threads(nt)
+        {
+            std::vector<float> cbuf(static_cast<size_t>(M) * d);
+            std::vector<float> cnbuf(M);
+            std::vector<float> xbuf(static_cast<size_t>(QT) * d);
+            std::vector<float> scores(static_cast<size_t>(QT) * M);
+
+            #pragma omp for schedule(dynamic, 4)
+            for (int32_t j = 0; j < k; ++j) {
+                int64_t s = poff[j], e = poff[j + 1];
+                int64_t mj = e - s;
+                if (mj == 0) continue;
+
+                const int32_t* j_nbrs = nbrs + static_cast<int64_t>(j) * M;
+                for (int32_t r = 0; r < M; ++r) {
+                    int32_t cid = j_nbrs[r];
+                    std::memcpy(cbuf.data() + static_cast<size_t>(r) * d,
+                                centroids + static_cast<int64_t>(cid) * d,
+                                static_cast<size_t>(d) * sizeof(float));
+                    cnbuf[r] = c_norms[cid];
+                }
+
+                for (int64_t q0 = 0; q0 < mj; q0 += QT) {
+                    int64_t m = std::min<int64_t>(QT, mj - q0);
+                    for (int64_t r = 0; r < m; ++r) {
+                        int64_t qi = pord[s + q0 + r];
+                        const float* xr = X + qi * d;
+                        float* dst = xbuf.data() + r * d;
+                        if (mu) {
+                            for (int l = 0; l < d; ++l) dst[l] = xr[l] - mu[l];
+                        } else {
+                            std::memcpy(dst, xr, static_cast<size_t>(d) * sizeof(float));
+                        }
+                    }
+
+                    cblas_sgemm(
+                        CblasRowMajor, CblasNoTrans, CblasTrans,
+                        static_cast<int>(m), M, d,
+                        -2.0f, xbuf.data(), d,
+                        cbuf.data(), d,
+                        0.0f, scores.data(), M
+                    );
+
+                    for (int64_t r = 0; r < m; ++r) {
+                        int64_t qi = pord[s + q0 + r];
+                        const float* sr = scores.data() + r * M;
+                        float b1 = std::numeric_limits<float>::infinity();
+                        float b2 = std::numeric_limits<float>::infinity();
+                        int32_t l1 = j_nbrs[0];
+                        int32_t l2 = (M > 1) ? j_nbrs[1] : l1;
+                        if (do_revival) {
+                            for (int32_t t = 0; t < M; ++t) {
+                                float sc = cnbuf[t] + sr[t];
+                                int32_t cid = j_nbrs[t];
+                                if (sc < b1 || (sc == b1 && cid < l1)) {
+                                    b2 = b1; l2 = l1;
+                                    b1 = sc; l1 = cid;
+                                } else if (cid != l1 && (sc < b2 || (sc == b2 && cid < l2))) {
+                                    b2 = sc; l2 = cid;
+                                }
+                            }
+                            if (k >= 2 && l1 == l2) l2 = (l1 == 0) ? 1 : 0;
+                            float md = b2 - b1;
+                            new_l2[qi] = l2;
+                            margin_d[qi] = (md > 0.0f && std::isfinite(md)) ? md : 0.0f;
+                        } else {
+                            for (int32_t t = 0; t < M; ++t) {
+                                float sc = cnbuf[t] + sr[t];
+                                int32_t cid = j_nbrs[t];
+                                if (sc < b1 || (sc == b1 && cid < l1)) {
+                                    b1 = sc; l1 = cid;
+                                }
+                            }
+                        }
+                        new_l1[qi] = l1;
+                        if (l1 == j) ++stay_matches;
+                    }
+                }
+            }
+        }
+    }
+    fp32_macs += n * static_cast<int64_t>(M) * d;
+
+    // 4. Counting-sort by new_l1 for lock-free parallel exact FP64 mean + revival stats
+    std::vector<int64_t> ncnt(k, 0);
+    for (int64_t i = 0; i < n; ++i) ncnt[new_l1[i]]++;
+    std::vector<int64_t> noff(k + 1, 0);
+    for (int32_t c = 0; c < k; ++c) noff[c + 1] = noff[c] + ncnt[c];
+    std::vector<int64_t> nord(n);
+    std::vector<int64_t> ncur = noff;
+    for (int64_t i = 0; i < n; ++i) nord[ncur[new_l1[i]]++] = i;
+
+    std::vector<double> rem_cost(do_revival ? k : 1, 0.0);
+    std::vector<double> gain(do_revival ? k : 1, 0.0);
+    std::vector<double> mu_pos(do_revival ? k : 1, 0.0);
+    std::vector<double> mu_neg(do_revival ? k : 1, 0.0);
+    std::vector<int32_t> modal_l2(do_revival ? k : 1, -1);
+
+    #pragma omp parallel num_threads(nt)
+    {
+        std::vector<double> sum_d(d);
+        std::vector<double> u_acc(do_revival ? d : 1);
+        std::vector<float> c_new_f(d);
+
+        #pragma omp for schedule(dynamic, 8)
+        for (int32_t c = 0; c < k; ++c) {
+            int64_t s = noff[c], e = noff[c + 1];
+            int64_t cnt_c = e - s;
+            if (cnt_c == 0) continue;
+
+            std::fill(sum_d.begin(), sum_d.end(), 0.0);
+            if (mu) {
+                for (int64_t p = s; p < e; ++p) {
+                    const float* xr = X + nord[p] * d;
+                    for (int l = 0; l < d; ++l) sum_d[l] += static_cast<double>(xr[l]) - static_cast<double>(mu[l]);
+                }
+            } else {
+                for (int64_t p = s; p < e; ++p) {
+                    const float* xr = X + nord[p] * d;
+                    for (int l = 0; l < d; ++l) sum_d[l] += static_cast<double>(xr[l]);
+                }
+            }
+
+            double inv_cnt = 1.0 / static_cast<double>(cnt_c);
+            float* cc = centroids + static_cast<int64_t>(c) * d;
+            for (int l = 0; l < d; ++l) c_new_f[l] = static_cast<float>(sum_d[l] * inv_cnt);
+
+            if (do_revival) {
+                // Exact full-pass removal cost + 1-pass power-iteration principal axis + exact 1D split gain!
+                const float* ax_in = axes + static_cast<int64_t>(c) * d;
+                std::fill(u_acc.begin(), u_acc.end(), 0.0);
+                double rem = 0.0, np = 0.0, sp = 0.0, nn = 0.0, sn = 0.0;
+                int32_t maj_l2 = -1, maj_cnt = 0;
+                for (int64_t p = s; p < e; ++p) {
+                    int64_t qi = nord[p];
+                    rem += static_cast<double>(margin_d[qi]);
+                    int32_t sec = new_l2[qi];
+                    if (maj_cnt == 0) { maj_l2 = sec; maj_cnt = 1; }
+                    else if (sec == maj_l2) maj_cnt++;
+                    else maj_cnt--;
+
+                    const float* xr = X + qi * d;
+                    double proj = 0.0;
+                    if (mu) {
+                        for (int l = 0; l < d; ++l) {
+                            proj += static_cast<double>((xr[l] - mu[l]) - c_new_f[l]) * static_cast<double>(ax_in[l]);
+                        }
+                        for (int l = 0; l < d; ++l) {
+                            u_acc[l] += proj * static_cast<double>((xr[l] - mu[l]) - c_new_f[l]);
+                        }
+                    } else {
+                        for (int l = 0; l < d; ++l) {
+                            proj += static_cast<double>(xr[l] - c_new_f[l]) * static_cast<double>(ax_in[l]);
+                        }
+                        for (int l = 0; l < d; ++l) {
+                            u_acc[l] += proj * static_cast<double>(xr[l] - c_new_f[l]);
+                        }
+                    }
+                    if (proj > 0.0) { np += 1.0; sp += proj; }
+                    else { nn += 1.0; sn += proj; }
+                }
+                double un2 = 0.0;
+                for (int l = 0; l < d; ++l) un2 += u_acc[l] * u_acc[l];
+                double un = std::sqrt(un2);
+                if (un > 1e-24) {
+                    float inv_u = static_cast<float>(1.0 / un);
+                    float* ax_out = axes + static_cast<int64_t>(c) * d;
+                    for (int l = 0; l < d; ++l) ax_out[l] = static_cast<float>(u_acc[l]) * inv_u;
+                }
+                rem_cost[c] = rem;
+                modal_l2[c] = maj_l2;
+                double g_oja = (2.0 / 3.14159265358979323846) * un;
+                if (np > 0.5 && nn > 0.5) {
+                    double mp = sp / np;
+                    double mn = sn / nn;
+                    double ntot = np + nn;
+                    double zbar = (sp + sn) / ntot;
+                    double g_1d = (np * nn / ntot) * (mp - mn) * (mp - mn);
+                    double g_use = std::max(g_1d, g_oja);
+                    if (std::isfinite(g_use) && g_use > 0.0) {
+                        gain[c] = g_use;
+                        if (std::fabs(mp - mn) > 1e-5) {
+                            mu_pos[c] = mp - zbar;
+                            mu_neg[c] = mn - zbar;
+                        } else {
+                            double spread = std::sqrt(2.0 * un / (3.14159265358979323846 * static_cast<double>(cnt_c)));
+                            mu_pos[c] = spread;
+                            mu_neg[c] = -spread;
+                        }
+                    }
+                } else if (std::isfinite(g_oja) && g_oja > 0.0) {
+                    double spread = std::sqrt(2.0 * un / (3.14159265358979323846 * static_cast<double>(cnt_c)));
+                    gain[c] = g_oja;
+                    mu_pos[c] = spread;
+                    mu_neg[c] = -spread;
+                }
+            }
+
+            // Update centroid with optional Stability-Damped SOR
+            if (sor_omega > 0.0f && cnt_c >= 8) {
+                float cf = static_cast<float>(cnt_c);
+                float w = 1.0f + sor_omega * (cf / (cf + 16.0f));
+                for (int l = 0; l < d; ++l) cc[l] = cc[l] + w * (c_new_f[l] - cc[l]);
+            } else {
+                for (int l = 0; l < d; ++l) cc[l] = c_new_f[l];
+            }
+        }
+    }
+    fp32_macs += n * static_cast<int64_t>(d) * (do_revival ? 3 : 1);
+
+    // 5. Optional 1-shot Exact Profit-Gated Asymmetric Split/Revival + Fallback Re-pointing
+    int32_t n_splits = 0;
+    std::vector<int32_t> remap_dead(k, -1);
+    if (do_revival) {
+        std::vector<double> vis_rem;
+        vis_rem.reserve(k);
+        for (int32_t j = 0; j < k; ++j) {
+            if (ncnt[j] > 0) vis_rem.push_back(rem_cost[j]);
+        }
+        double med_r = 0.0;
+        if (!vis_rem.empty()) {
+            size_t mid = vis_rem.size() / 2;
+            std::nth_element(vis_rem.begin(), vis_rem.begin() + mid, vis_rem.end());
+            med_r = vis_rem[mid];
+        }
+
+        std::vector<int32_t> cands;
+        cands.reserve(k / 4);
+        for (int32_t j = 0; j < k; ++j) {
+            if (ncnt[j] == 0 || rem_cost[j] <= 0.0) {
+                cands.push_back(j);
+            } else if (med_r > 0.0 && rem_cost[j] < 0.3 * med_r) {
+                cands.push_back(j);
+            }
+        }
+
+        if (!cands.empty()) {
+            std::stable_sort(cands.begin(), cands.end(), [&](int32_t a, int32_t b) {
+                bool da = (ncnt[a] == 0 || rem_cost[a] <= 0.0);
+                bool db = (ncnt[b] == 0 || rem_cost[b] <= 0.0);
+                if (da != db) return da > db;
+                return rem_cost[a] < rem_cost[b];
+            });
+
+            std::vector<int32_t> donors;
+            donors.reserve(k);
+            for (int32_t j = 0; j < k; ++j) {
+                if (ncnt[j] >= 4 && gain[j] > 0.0) donors.push_back(j);
+            }
+            std::stable_sort(donors.begin(), donors.end(), [&](int32_t a, int32_t b) {
+                return gain[a] > gain[b];
+            });
+
+            std::vector<uint8_t> is_removed(k, 0), is_protected(k, 0), is_donor(k, 0);
+            size_t ci = 0, di = 0;
+            int32_t max_splits = std::max<int32_t>(8, k / 4);
+
+            while (ci < cands.size() && di < donors.size() && n_splits < max_splits) {
+                int32_t dst = cands[ci];
+                if (is_removed[dst] || is_protected[dst]) { ++ci; continue; }
+                int32_t src = donors[di];
+                if (is_removed[src] || is_donor[src]) { ++di; continue; }
+                if (src == dst) { ++ci; continue; }
+
+                bool dst_dead = (ncnt[dst] == 0 || rem_cost[dst] <= 0.0);
+                if (!dst_dead && gain[src] <= gain_margin * rem_cost[dst]) break;
+
+                int32_t nb_d = modal_l2[dst];
+                if (nb_d >= 0 && nb_d < k && is_removed[nb_d]) { ++ci; continue; }
+
+                const float* ax = axes + static_cast<int64_t>(src) * d;
+                float* c_src = centroids + static_cast<int64_t>(src) * d;
+                float* c_dst = centroids + static_cast<int64_t>(dst) * d;
+                double mp = mu_pos[src], mn = mu_neg[src];
+                if (std::fabs(mp - mn) < 1e-7) { mp = 1e-4; mn = -1e-4; }
+                for (int l = 0; l < d; ++l) {
+                    double base = static_cast<double>(c_src[l]);
+                    double a = static_cast<double>(ax[l]);
+                    c_src[l] = static_cast<float>(base + mn * a);
+                    c_dst[l] = static_cast<float>(base + mp * a);
+                }
+                bool same = true;
+                for (int l = 0; l < d; ++l) {
+                    if (c_src[l] != c_dst[l]) { same = false; break; }
+                }
+                if (same) c_dst[0] = std::nextafter(c_dst[0], std::numeric_limits<float>::infinity());
+
+                std::memcpy(axes + static_cast<int64_t>(dst) * d, ax, static_cast<size_t>(d) * sizeof(float));
+
+                // Re-point any former members of teleported dst to its exact modal fallback neighbor!
+                if (nb_d >= 0 && nb_d < k && nb_d != dst) {
+                    remap_dead[dst] = nb_d;
+                } else {
+                    remap_dead[dst] = src;
+                }
+
+                is_removed[dst] = 1;
+                is_donor[src] = 1;
+                is_protected[src] = 1;
+                if (nb_d >= 0 && nb_d < k) is_protected[nb_d] = 1;
+                ++n_splits;
+                ++ci;
+                ++di;
+            }
+        }
+    }
+
+    // 6. Write updated prev_l1 (with teleported-cluster fallback re-pointing) + optional outputs
+    if (n_splits > 0) {
+        #pragma omp parallel for schedule(static) num_threads(nt) if(n >= 16384)
+        for (int64_t i = 0; i < n; ++i) {
+            int32_t c = new_l1[i];
+            int32_t rm = remap_dead[c];
+            io_prev_l1[i] = (rm >= 0) ? rm : c;
+            if (out_labels) out_labels[i] = static_cast<int64_t>(c);
+        }
+    } else {
+        std::memcpy(io_prev_l1, new_l1.data(), static_cast<size_t>(n) * sizeof(int32_t));
+        if (out_labels) {
+            #pragma omp parallel for schedule(static) num_threads(nt) if(n >= 16384)
+            for (int64_t i = 0; i < n; ++i) out_labels[i] = static_cast<int64_t>(new_l1[i]);
+        }
+    }
+
+    if (out_counts) {
+        std::memcpy(out_counts, ncnt.data(), static_cast<size_t>(k) * sizeof(int64_t));
+    }
+    if (out_stay_rate) *out_stay_rate = static_cast<double>(stay_matches) / static_cast<double>(n);
+    if (out_n_splits) *out_n_splits = n_splits;
+    if (out_fp32_macs) *out_fp32_macs = fp32_macs;
+    return 0;
+}
+
+// ============================================================================
+// j-means v3 Crown Jewel: Voronoi-Neighbor Local Mini-Batch EMA + Revival!
+//
+// Runs streaming stochastic mini-batch EMA + Profit-Gated Asymmetric Oja Revival
+// inside the k x M Voronoi Neighbor Graph (O(n * M * d) = O(1) in k!):
+//   - Counting-sorts each mini-batch by io_prev_l1[qi] and executes contiguous
+//     L1/L2-resident per-cluster cblas_sgemm(m_j, M, d) for exact full-d Top-2!
+//   - On any split (src -> src, dst), instantly inserts dst into nbrs[src] and
+//     initializes nbrs[dst] from nbrs[src], while re-pointing any former members
+//     of teleported dst to modal_l2[dst] (zero KNN rebuild mid-epoch, zero
+//     stranded points!).
+// ============================================================================
+int jm_vnl_ema_epoch(
+    const float* X,             // (n, d) raw data
+    const float* mu,            // (d,) global mean (nullable)
+    int64_t n,
+    int d,
+    const int64_t* order,       // (rows,) permutation of [0, n)
+    int64_t rows,
+    int64_t B,                  // mini-batch size (typically max(B_ema, k * 8))
+    float* centroids,           // (k, d) centered centroids (in/out)
+    float* usage,               // (k,) EMA mass
+    double* rem_cost,           // (k,) EMA removal cost
+    float* U,                   // (k, d) Oja direction EMA
+    float* axes,                // (k, d) unit Oja principal axis
+    double* split_stats,        // (k, 5) asymmetric 1D split stats
+    uint8_t* visited,           // (k,)
+    int32_t k,
+    int32_t* io_nbrs,           // (k, M) Voronoi neighbor graph (updated in-place on splits!)
+    int32_t M,
+    int32_t* io_prev_l1,        // (n,) cluster membership (updated in-place!)
+    int do_revival,
+    int check_every,
+    double gain_margin,
+    int64_t min_revival_points,
+    int64_t* io_points_seen,
+    double alpha0,
+    int32_t start_step,
+    int32_t total_steps,
+    double* out_stay_rate,
+    int32_t* out_end_step,
+    int32_t* out_n_splits,
+    int64_t* out_fp32_macs
+) {
+    if (!X || !order || !centroids || !usage || !io_nbrs || !io_prev_l1) return -1;
+    if (n <= 0 || d <= 0 || rows <= 0 || B <= 0 || k <= 0 || M < 1) return -1;
+    if (do_revival && (check_every <= 0 || !rem_cost || !U || !axes || !split_stats || !visited)) return -1;
+
+    const int nt = active_threads();
+    int64_t fp32_macs = 0;
+    int32_t step = start_step;
+    int32_t n_splits = 0;
+    int64_t points_seen = io_points_seen ? *io_points_seen : 0;
+    int64_t stay_matches = 0;
+    int64_t stay_total = 0;
+
+    std::vector<float> c_norms(k);
+    std::vector<int32_t> bl1(B), bl2(B);
+    std::vector<float> bd_margin(B);
+    std::vector<float> b_sums(static_cast<size_t>(k) * d);
+    std::vector<float> b_counts(k);
+    std::vector<double> b_rem(k);
+    std::vector<float> b_U(static_cast<size_t>(k) * d);
+    std::vector<double> b_npos(k), b_spos(k), b_nneg(k), b_sneg(k), b_zsum(k);
+    std::vector<int32_t> modal_l2(k, -1);
+
+    for (int64_t start = 0; start < rows; start += B) {
+        int64_t m = std::min<int64_t>(B, rows - start);
+        const int64_t* rids = order + start;
+
+        // 1. Fresh exact centroid squared norms
+        jm_row_norms_sq(centroids, k, d, c_norms.data());
+        fp32_macs += static_cast<int64_t>(k) * d;
+
+        // 2. Counting-sort mini-batch indices [0..m-1] by io_prev_l1[rids[bi]]
+        std::vector<int32_t> pcnt(k, 0);
+        for (int64_t bi = 0; bi < m; ++bi) {
+            int32_t c = io_prev_l1[rids[bi]];
+            if (c < 0 || c >= k) { c = 0; io_prev_l1[rids[bi]] = 0; }
+            pcnt[c]++;
+        }
+        std::vector<int32_t> poff(k + 1, 0);
+        for (int32_t c = 0; c < k; ++c) poff[c + 1] = poff[c] + pcnt[c];
+        std::vector<int32_t> pord(m);
+        std::vector<int32_t> pcur = poff;
+        for (int64_t bi = 0; bi < m; ++bi) {
+            pord[pcur[io_prev_l1[rids[bi]]]++] = static_cast<int32_t>(bi);
+        }
+
+        // 3. Per-cluster contiguous L1/L2-resident SGEMM over M Voronoi neighbors -> exact Top-2!
+        int64_t batch_stay = 0;
+        {
+            ScopedSingleThreadBlas blas_guard;
+            constexpr int32_t QT = 128;
+            #pragma omp parallel reduction(+:batch_stay) num_threads(nt)
+            {
+                std::vector<float> cbuf(static_cast<size_t>(M) * d);
+                std::vector<float> cnbuf(M);
+                std::vector<float> xbuf(static_cast<size_t>(QT) * d);
+                std::vector<float> scores(static_cast<size_t>(QT) * M);
+
+                #pragma omp for schedule(dynamic, 8)
+                for (int32_t j = 0; j < k; ++j) {
+                    int32_t s = poff[j], e = poff[j + 1];
+                    int32_t mj = e - s;
+                    if (mj == 0) continue;
+
+                    const int32_t* j_nbrs = io_nbrs + static_cast<int64_t>(j) * M;
+                    for (int32_t r = 0; r < M; ++r) {
+                        int32_t cid = j_nbrs[r];
+                        std::memcpy(cbuf.data() + static_cast<size_t>(r) * d,
+                                    centroids + static_cast<int64_t>(cid) * d,
+                                    static_cast<size_t>(d) * sizeof(float));
+                        cnbuf[r] = c_norms[cid];
+                    }
+
+                    for (int32_t q0 = 0; q0 < mj; q0 += QT) {
+                        int32_t mb = std::min<int32_t>(QT, mj - q0);
+                        for (int32_t r = 0; r < mb; ++r) {
+                            int64_t qi = rids[pord[s + q0 + r]];
+                            const float* xr = X + qi * d;
+                            float* dst = xbuf.data() + static_cast<size_t>(r) * d;
+                            if (mu) {
+                                for (int l = 0; l < d; ++l) dst[l] = xr[l] - mu[l];
+                            } else {
+                                std::memcpy(dst, xr, static_cast<size_t>(d) * sizeof(float));
+                            }
+                        }
+
+                        cblas_sgemm(
+                            CblasRowMajor, CblasNoTrans, CblasTrans,
+                            mb, M, d,
+                            -2.0f, xbuf.data(), d,
+                            cbuf.data(), d,
+                            0.0f, scores.data(), M
+                        );
+
+                        for (int32_t r = 0; r < mb; ++r) {
+                            int32_t bi = pord[s + q0 + r];
+                            const float* sr = scores.data() + static_cast<size_t>(r) * M;
+                            float b1 = std::numeric_limits<float>::infinity();
+                            float b2 = std::numeric_limits<float>::infinity();
+                            int32_t l1 = j_nbrs[0];
+                            int32_t l2 = (M > 1) ? j_nbrs[1] : l1;
+                            for (int32_t t = 0; t < M; ++t) {
+                                float sc = cnbuf[t] + sr[t];
+                                int32_t cid = j_nbrs[t];
+                                if (sc < b1 || (sc == b1 && cid < l1)) {
+                                    b2 = b1; l2 = l1;
+                                    b1 = sc; l1 = cid;
+                                } else if (cid != l1 && (sc < b2 || (sc == b2 && cid < l2))) {
+                                    b2 = sc; l2 = cid;
+                                }
+                            }
+                            if (k >= 2 && l1 == l2) l2 = (l1 == 0) ? 1 : 0;
+                            float md = b2 - b1;
+                            bl1[bi] = l1;
+                            bl2[bi] = l2;
+                            bd_margin[bi] = (md > 0.0f && std::isfinite(md)) ? md : 0.0f;
+                            io_prev_l1[rids[bi]] = l1;
+                            if (l1 == j) ++batch_stay;
+                        }
+                    }
+                }
+            }
+        }
+        fp32_macs += m * static_cast<int64_t>(M) * d;
+        stay_matches += batch_stay;
+        stay_total += m;
+
+        // 4. Bucket-sort batch points by bl1 for lock-free parallel EMA + Oja accumulation
+        std::vector<int32_t> cnt(k, 0);
+        for (int64_t bi = 0; bi < m; ++bi) cnt[bl1[bi]]++;
+        std::vector<int32_t> off(k + 1, 0);
+        for (int32_t c = 0; c < k; ++c) off[c + 1] = off[c] + cnt[c];
+        std::vector<int32_t> ord(off[k]);
+        std::vector<int32_t> cur = off;
+        for (int64_t bi = 0; bi < m; ++bi) ord[cur[bl1[bi]]++] = static_cast<int32_t>(bi);
+
+        #pragma omp parallel for schedule(dynamic, 16) num_threads(nt) if(m >= 2048)
+        for (int32_t c = 0; c < k; ++c) {
+            int32_t s = off[c], e = off[c + 1];
+            b_counts[c] = static_cast<float>(e - s);
+            if (s == e) {
+                if (do_revival) {
+                    b_rem[c] = 0.0;
+                    b_npos[c] = b_spos[c] = b_nneg[c] = b_sneg[c] = b_zsum[c] = 0.0;
+                }
+                continue;
+            }
+            visited[c] = 1;
+            float* sdst = b_sums.data() + static_cast<int64_t>(c) * d;
+            std::memset(sdst, 0, static_cast<size_t>(d) * sizeof(float));
+
+            if (!do_revival) {
+                for (int32_t p = s; p < e; ++p) {
+                    const float* xr = X + rids[ord[p]] * d;
+                    if (mu) {
+                        for (int l = 0; l < d; ++l) sdst[l] += xr[l] - mu[l];
+                    } else {
+                        for (int l = 0; l < d; ++l) sdst[l] += xr[l];
+                    }
+                }
+            } else {
+                const float* cc = centroids + static_cast<int64_t>(c) * d;
+                const float* ax = axes + static_cast<int64_t>(c) * d;
+                float* udst = b_U.data() + static_cast<int64_t>(c) * d;
+                std::memset(udst, 0, static_cast<size_t>(d) * sizeof(float));
+                double z_pivot = split_stats[static_cast<size_t>(c) * 5 + 4];
+                double rem = 0.0, npos = 0.0, spos = 0.0, nneg = 0.0, sneg = 0.0, zsum = 0.0;
+                int32_t maj_l2 = -1, maj_cnt = 0;
+
+                for (int32_t p = s; p < e; ++p) {
+                    int32_t bi = ord[p];
+                    const float* xr = X + rids[bi] * d;
+                    rem += static_cast<double>(bd_margin[bi]);
+                    int32_t sec = bl2[bi];
+                    if (maj_cnt == 0) { maj_l2 = sec; maj_cnt = 1; }
+                    else if (sec == maj_l2) maj_cnt++;
+                    else maj_cnt--;
+
+                    double proj = 0.0;
+                    if (mu) {
+                        for (int l = 0; l < d; ++l) {
+                            float xc = xr[l] - mu[l];
+                            sdst[l] += xc;
+                            proj += static_cast<double>(xc - cc[l]) * static_cast<double>(ax[l]);
+                        }
+                        float pf = static_cast<float>(proj);
+                        for (int l = 0; l < d; ++l) {
+                            udst[l] += pf * ((xr[l] - mu[l]) - cc[l]);
+                        }
+                    } else {
+                        for (int l = 0; l < d; ++l) {
+                            float xc = xr[l];
+                            sdst[l] += xc;
+                            proj += static_cast<double>(xc - cc[l]) * static_cast<double>(ax[l]);
+                        }
+                        float pf = static_cast<float>(proj);
+                        for (int l = 0; l < d; ++l) {
+                            udst[l] += pf * (xr[l] - cc[l]);
+                        }
+                    }
+                    zsum += proj;
+                    if (proj > z_pivot) { npos += 1.0; spos += proj; }
+                    else { nneg += 1.0; sneg += proj; }
+                }
+                b_rem[c] = rem;
+                b_npos[c] = npos; b_spos[c] = spos;
+                b_nneg[c] = nneg; b_sneg[c] = sneg;
+                b_zsum[c] = zsum;
+                if (maj_l2 >= 0) modal_l2[c] = maj_l2;
+            }
+        }
+        fp32_macs += m * static_cast<int64_t>(d) * (do_revival ? 4 : 1);
+
+        // 5. Cosine learning-rate EMA update
+        double frac = std::min<double>(static_cast<double>(step), static_cast<double>(total_steps))
+                      / static_cast<double>(std::max<int32_t>(1, total_steps));
+        double cosv = 0.5 * (1.0 + std::cos(3.14159265358979323846 * frac));
+        double alpha = std::min(1.0, std::max(1e-6, alpha0 * (0.1 + 0.9 * cosv)));
+        double decay = 1.0 - alpha;
+        float f_alpha = static_cast<float>(alpha);
+        float f_decay = static_cast<float>(decay);
+
+        #pragma omp parallel for schedule(static) num_threads(nt) if(k >= 64)
+        for (int32_t j = 0; j < k; ++j) {
+            float cnt_j = b_counts[j];
+            if (do_revival) {
+                rem_cost[j] = decay * rem_cost[j] + alpha * b_rem[j];
+                double* ss = split_stats + static_cast<size_t>(j) * 5;
+                ss[0] = decay * ss[0] + alpha * b_npos[j];
+                ss[1] = decay * ss[1] + alpha * b_spos[j];
+                ss[2] = decay * ss[2] + alpha * b_nneg[j];
+                ss[3] = decay * ss[3] + alpha * b_sneg[j];
+                if (cnt_j > 0.0f) {
+                    double batch_zm = b_zsum[j] / static_cast<double>(cnt_j);
+                    ss[4] = decay * ss[4] + alpha * batch_zm;
+                }
+                float* Uj = U + static_cast<int64_t>(j) * d;
+                if (cnt_j > 0.0f) {
+                    const float* bUj = b_U.data() + static_cast<int64_t>(j) * d;
+                    double un = 0.0;
+                    for (int l = 0; l < d; ++l) {
+                        float v = f_decay * Uj[l] + f_alpha * bUj[l];
+                        Uj[l] = v;
+                        un += static_cast<double>(v) * static_cast<double>(v);
+                    }
+                    if (un > 1e-24) {
+                        float inv = static_cast<float>(1.0 / std::sqrt(un));
+                        float* axj = axes + static_cast<int64_t>(j) * d;
+                        for (int l = 0; l < d; ++l) axj[l] = Uj[l] * inv;
+                    }
+                } else {
+                    for (int l = 0; l < d; ++l) Uj[l] *= f_decay;
+                }
+            }
+
+            usage[j] *= f_decay;
+            if (cnt_j > 0.0f) {
+                float* cj = centroids + static_cast<int64_t>(j) * d;
+                const float* sj = b_sums.data() + static_cast<int64_t>(j) * d;
+                float inv_c = 1.0f / cnt_j;
+                if (alpha >= 0.999999) {
+                    usage[j] = cnt_j;
+                    for (int l = 0; l < d; ++l) cj[l] = sj[l] * inv_c;
+                } else {
+                    float mass = usage[j] + f_alpha * cnt_j;
+                    float w = (f_alpha * cnt_j) / mass;
+                    for (int l = 0; l < d; ++l) {
+                        cj[l] += w * (sj[l] * inv_c - cj[l]);
+                    }
+                    usage[j] = mass;
+                }
+            }
+        }
+        fp32_macs += static_cast<int64_t>(k) * d * (do_revival ? 3 : 1);
+
+        points_seen += m;
+        step += 1;
+
+        // 6. Profit-Gated Asymmetric Oja Revival with instant in-place neighbor graph patch + re-pointing!
+        if (do_revival && (step % check_every == 0) && (step < total_steps)) {
+            const bool allow_empty_kill = (points_seen >= min_revival_points);
+            std::vector<double> vis_rem;
+            vis_rem.reserve(k);
+            for (int32_t j = 0; j < k; ++j) {
+                if (visited[j]) vis_rem.push_back(rem_cost[j]);
+            }
+            double med_r = 0.0;
+            if (!vis_rem.empty()) {
+                size_t mid = vis_rem.size() / 2;
+                std::nth_element(vis_rem.begin(), vis_rem.begin() + mid, vis_rem.end());
+                med_r = vis_rem[mid];
+            }
+
+            std::vector<double> gain(k, 0.0), mu_pos(k, 0.0), mu_neg(k, 0.0);
+            for (int32_t j = 0; j < k; ++j) {
+                if (usage[j] <= 1e-6f || !visited[j]) continue;
+                const double* ss = split_stats + static_cast<size_t>(j) * 5;
+                double np = ss[0], sp = ss[1], nn = ss[2], sn = ss[3];
+                const float* Uj = U + static_cast<int64_t>(j) * d;
+                double un2 = 0.0;
+                for (int l = 0; l < d; ++l) un2 += static_cast<double>(Uj[l]) * static_cast<double>(Uj[l]);
+                double un = std::sqrt(un2);
+                double g_oja = (2.0 / 3.14159265358979323846) * un;
+
+                if (np > 1e-6 && nn > 1e-6) {
+                    double mp = sp / np, mn = sn / nn;
+                    double ntot = np + nn, zbar = (sp + sn) / ntot;
+                    double g_1d = (np * nn / ntot) * (mp - mn) * (mp - mn);
+                    double g_use = std::max(g_1d, g_oja);
+                    if (std::isfinite(g_use) && g_use > 0.0) {
+                        gain[j] = g_use;
+                        if (std::fabs(mp - mn) > 1e-5) {
+                            mu_pos[j] = mp - zbar; mu_neg[j] = mn - zbar;
+                        } else if (usage[j] > 0.0f) {
+                            double spread = std::sqrt(2.0 * un / (3.14159265358979323846 * usage[j]));
+                            mu_pos[j] = spread; mu_neg[j] = -spread;
+                        }
+                    }
+                } else if (std::isfinite(g_oja) && g_oja > 0.0 && usage[j] > 0.0f) {
+                    double spread = std::sqrt(2.0 * un / (3.14159265358979323846 * usage[j]));
+                    gain[j] = g_oja; mu_pos[j] = spread; mu_neg[j] = -spread;
+                }
+            }
+
+            std::vector<int32_t> cands;
+            cands.reserve(k / 4);
+            for (int32_t j = 0; j < k; ++j) {
+                bool is_dead = (!visited[j]) || (usage[j] <= 1e-5f) || (rem_cost[j] <= 0.0);
+                if (is_dead && allow_empty_kill) cands.push_back(j);
+                else if (!is_dead && visited[j] && med_r > 0.0 && rem_cost[j] < 0.3 * med_r) cands.push_back(j);
+            }
+
+            if (!cands.empty()) {
+                std::stable_sort(cands.begin(), cands.end(), [&](int32_t a, int32_t b) {
+                    bool da = (!visited[a]) || (usage[a] <= 1e-5f) || (rem_cost[a] <= 0.0);
+                    bool db = (!visited[b]) || (usage[b] <= 1e-5f) || (rem_cost[b] <= 0.0);
+                    if (da != db) return da > db;
+                    return rem_cost[a] < rem_cost[b];
+                });
+
+                std::vector<int32_t> donors;
+                donors.reserve(k);
+                for (int32_t j = 0; j < k; ++j) if (gain[j] > 0.0) donors.push_back(j);
+                std::stable_sort(donors.begin(), donors.end(), [&](int32_t a, int32_t b) {
+                    return gain[a] > gain[b];
+                });
+
+                std::vector<uint8_t> is_removed(k, 0), is_protected(k, 0), is_donor(k, 0);
+                std::vector<int32_t> remap_dead(k, -1);
+                size_t ci = 0, di = 0;
+                int32_t max_step_splits = std::max<int32_t>(8, k / 2);
+                int32_t step_splits = 0;
+
+                while (ci < cands.size() && di < donors.size() && step_splits < max_step_splits) {
+                    int32_t dst = cands[ci];
+                    if (is_removed[dst] || is_protected[dst]) { ++ci; continue; }
+                    int32_t src = donors[di];
+                    if (is_removed[src] || is_donor[src]) { ++di; continue; }
+                    if (src == dst) { ++ci; continue; }
+
+                    bool dst_dead = (!visited[dst]) || (usage[dst] <= 1e-5f) || (rem_cost[dst] <= 0.0);
+                    if (!dst_dead && gain[src] <= gain_margin * rem_cost[dst]) break;
+
+                    int32_t nb_d = modal_l2[dst];
+                    if (nb_d >= 0 && nb_d < k && is_removed[nb_d]) { ++ci; continue; }
+
+                    const float* ax = axes + static_cast<int64_t>(src) * d;
+                    float* c_src = centroids + static_cast<int64_t>(src) * d;
+                    float* c_dst = centroids + static_cast<int64_t>(dst) * d;
+                    double mp = mu_pos[src], mn = mu_neg[src];
+                    if (std::fabs(mp - mn) < 1e-7) { mp = 1e-4; mn = -1e-4; }
+                    for (int l = 0; l < d; ++l) {
+                        double base = static_cast<double>(c_src[l]);
+                        double a = static_cast<double>(ax[l]);
+                        c_src[l] = static_cast<float>(base + mn * a);
+                        c_dst[l] = static_cast<float>(base + mp * a);
+                    }
+                    bool same = true;
+                    for (int l = 0; l < d; ++l) {
+                        if (c_src[l] != c_dst[l]) { same = false; break; }
+                    }
+                    if (same) c_dst[0] = std::nextafter(c_dst[0], std::numeric_limits<float>::infinity());
+
+                    usage[src] *= 0.5f;
+                    usage[dst] = usage[src];
+                    rem_cost[src] *= 0.5;
+                    rem_cost[dst] = rem_cost[src];
+                    visited[dst] = 1;
+
+                    float* Us = U + static_cast<int64_t>(src) * d;
+                    float* Ud = U + static_cast<int64_t>(dst) * d;
+                    for (int l = 0; l < d; ++l) {
+                        float v = Us[l] * 0.5f;
+                        Us[l] = v; Ud[l] = v;
+                    }
+                    std::memcpy(axes + static_cast<int64_t>(dst) * d, ax, static_cast<size_t>(d) * sizeof(float));
+
+                    double* ss_s = split_stats + static_cast<size_t>(src) * 5;
+                    double* ss_d = split_stats + static_cast<size_t>(dst) * 5;
+                    for (int q = 0; q < 5; ++q) { ss_s[q] = 0.0; ss_d[q] = 0.0; }
+
+                    // Instant in-place Voronoi neighbor patch for newborn (src, dst) pair!
+                    int32_t* ns = io_nbrs + static_cast<int64_t>(src) * M;
+                    int32_t* nd = io_nbrs + static_cast<int64_t>(dst) * M;
+                    if (M >= 2) {
+                        // Insert dst at slot 1 of nbrs[src] (if not already present)
+                        bool has_dst = false;
+                        for (int32_t r = 0; r < M; ++r) {
+                            if (ns[r] == dst) { has_dst = true; break; }
+                        }
+                        if (!has_dst) {
+                            for (int32_t r = M - 1; r > 1; --r) ns[r] = ns[r - 1];
+                            ns[1] = dst;
+                        }
+                        // Copy src's neighborhood to dst, swapping slot 0=dst, slot 1=src
+                        std::memcpy(nd, ns, static_cast<size_t>(M) * sizeof(int32_t));
+                        nd[0] = dst;
+                        nd[1] = src;
+                    }
+                    remap_dead[dst] = (nb_d >= 0 && nb_d < k && nb_d != dst) ? nb_d : src;
+
+                    is_removed[dst] = 1;
+                    is_donor[src] = 1;
+                    is_protected[src] = 1;
+                    if (nb_d >= 0 && nb_d < k) is_protected[nb_d] = 1;
+                    modal_l2[dst] = src;
+
+                    ++step_splits;
+                    ++n_splits;
+                    ++ci;
+                    ++di;
+                }
+
+                // Re-point any former members of teleported dst clusters to their exact modal neighbor!
+                if (step_splits > 0) {
+                    #pragma omp parallel for schedule(static) num_threads(nt) if(n >= 16384)
+                    for (int64_t i = 0; i < n; ++i) {
+                        int32_t c = io_prev_l1[i];
+                        if (c >= 0 && c < k) {
+                            int32_t rm = remap_dead[c];
+                            if (rm >= 0) io_prev_l1[i] = rm;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (io_points_seen) *io_points_seen = points_seen;
+    if (out_stay_rate) *out_stay_rate = (stay_total > 0) ? (static_cast<double>(stay_matches) / static_cast<double>(stay_total)) : 0.0;
+    if (out_end_step) *out_end_step = step;
+    if (out_n_splits) *out_n_splits = n_splits;
     if (out_fp32_macs) *out_fp32_macs = fp32_macs;
     return 0;
 }

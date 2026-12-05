@@ -209,13 +209,86 @@ def get_lib(lib_path=None):
         ctypes.c_int32,
         ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
         ctypes.c_double, ctypes.c_int64, c_i64_p,
-        c_f32_p, c_f32_p, ctypes.c_int32, ctypes.c_int32,
+        c_f32_p, c_f32_p, ctypes.c_int32, ctypes.c_int32, ctypes.c_float,
         ctypes.c_double, ctypes.c_int32, ctypes.c_int32,
         c_f32_p, c_f32_p, ctypes.c_int, c_f64_p, c_i64_p,
         c_f64_p, c_i64_p, c_i64_p,
+        c_i32_p, c_f64_p,
         c_i32_p, c_i32_p, c_i64_p, c_i64_p,
     ]
     lib.jm_jmeans_v2_epoch.restype = ctypes.c_int
+
+    lib.jm_project_and_perp.argtypes = [
+        c_f32_p, ctypes.c_int64, ctypes.c_int,
+        c_f32_p, c_f32_p, ctypes.c_int,
+        c_f32_p, c_f32_p,
+    ]
+    lib.jm_project_and_perp.restype = ctypes.c_int
+
+    lib.jm_matmul_tn.argtypes = [
+        c_f32_p, c_f32_p, ctypes.c_int64, ctypes.c_int, ctypes.c_int, c_f32_p,
+    ]
+    lib.jm_matmul_tn.restype = ctypes.c_int
+
+    lib.jm_pscs_assign.argtypes = [
+        c_f32_p, c_f32_p, c_f32_p, c_f32_p,
+        ctypes.c_int64, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+        c_f32_p, c_f32_p, c_f32_p,
+        c_i8_p, c_f32_p, c_f32_p, c_f32_p,
+        ctypes.c_int32, ctypes.c_int32,
+        c_f32_p, c_f32_p, ctypes.c_int32, ctypes.c_int32, ctypes.c_float,
+        ctypes.c_int,
+        c_i32_p, c_f32_p, c_i32_p, c_f32_p,
+        c_i64_p, c_i64_p, c_i64_p, c_i64_p,
+    ]
+    lib.jm_pscs_assign.restype = ctypes.c_int
+
+    lib.jm_jmeans_v3_pscs_epoch.argtypes = [
+        c_f32_p, c_f32_p, c_f32_p, c_f32_p, c_u8_p, c_f32_p, c_f32_p, c_f32_p, c_f32_p,
+        ctypes.c_int64, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+        c_i64_p, ctypes.c_int64, ctypes.c_int64,
+        c_f32_p, c_f32_p, c_f64_p, c_f32_p, c_f32_p, c_f64_p, c_u8_p,
+        ctypes.c_int32,
+        ctypes.c_int, ctypes.c_int32, ctypes.c_int, ctypes.c_int,
+        ctypes.c_double, ctypes.c_int64, c_i64_p,
+        c_f32_p, c_f32_p, ctypes.c_int32, ctypes.c_int32, ctypes.c_float,
+        ctypes.c_double, ctypes.c_int32, ctypes.c_int32,
+        c_f64_p, c_i64_p, c_i64_p,
+        c_i32_p, c_i32_p, c_i64_p, c_i64_p, c_i64_p, c_i64_p,
+    ]
+    lib.jm_jmeans_v3_pscs_epoch.restype = ctypes.c_int
+
+    lib.jm_centroid_knn_ihcq.argtypes = [
+        c_f32_p, ctypes.c_int32, ctypes.c_int, ctypes.c_int32,
+        c_f32_p, ctypes.c_int,
+        c_f32_p, c_f32_p, ctypes.c_int32, ctypes.c_int32,
+        c_i32_p, c_i64_p, c_i64_p,
+    ]
+    lib.jm_centroid_knn_ihcq.restype = ctypes.c_int
+
+    lib.jm_vnl_lloyd_pass.argtypes = [
+        c_f32_p, c_f32_p, ctypes.c_int64, ctypes.c_int,
+        c_f32_p, c_f32_p, ctypes.c_int32,
+        c_i32_p, ctypes.c_int32,
+        c_i32_p,
+        ctypes.c_int, ctypes.c_double, ctypes.c_float,
+        c_i64_p, c_i64_p,
+        c_f64_p, c_i32_p, c_i64_p,
+    ]
+    lib.jm_vnl_lloyd_pass.restype = ctypes.c_int
+
+    lib.jm_vnl_ema_epoch.argtypes = [
+        c_f32_p, c_f32_p, ctypes.c_int64, ctypes.c_int,
+        c_i64_p, ctypes.c_int64, ctypes.c_int64,
+        c_f32_p, c_f32_p, c_f64_p, c_f32_p, c_f32_p, c_f64_p, c_u8_p,
+        ctypes.c_int32,
+        c_i32_p, ctypes.c_int32,
+        c_i32_p,
+        ctypes.c_int, ctypes.c_int, ctypes.c_double, ctypes.c_int64, c_i64_p,
+        ctypes.c_double, ctypes.c_int32, ctypes.c_int32,
+        c_f64_p, c_i32_p, c_i32_p, c_i64_p,
+    ]
+    lib.jm_vnl_ema_epoch.restype = ctypes.c_int
 
     if lib_path is None:
         _LIB = lib
@@ -348,18 +421,18 @@ def ihcq_quantize_x(x, mu, signs):
     mu_c = None if mu is None else np.ascontiguousarray(mu, dtype=np.float32)
     signs = np.ascontiguousarray(signs, dtype=np.float32)
     n, d = x.shape
-    d_pad64 = ((d + 63) // 64) * 64
-    qx = np.empty((n, d_pad64), dtype=np.uint8)
+    d_pad = 32 if (d <= 32 and len(signs) == 32) else (((d + 63) // 64) * 64)
+    qx = np.empty((n, d_pad), dtype=np.uint8)
     sx = np.empty(n, dtype=np.float32)
     xn = np.empty(n, dtype=np.float32)
     _check_rc(
         get_lib().jm_ihcq_quantize_x(
-            _f32_p(x), _f32_p(mu_c), n, d, d_pad64, _f32_p(signs),
+            _f32_p(x), _f32_p(mu_c), n, d, d_pad, _f32_p(signs),
             _u8_p(qx), _f32_p(sx), _f32_p(xn),
         ),
         "jm_ihcq_quantize_x",
     )
-    return qx, sx, xn, d_pad64
+    return qx, sx, xn, d_pad
 
 
 def ihcq_pack_c(c, mu, signs):
@@ -367,15 +440,15 @@ def ihcq_pack_c(c, mu, signs):
     mu_c = None if mu is None else np.ascontiguousarray(mu, dtype=np.float32)
     signs = np.ascontiguousarray(signs, dtype=np.float32)
     k, d = c.shape
-    d_pad64 = ((d + 63) // 64) * 64
+    d_pad = 32 if (d <= 32 and len(signs) == 32) else (((d + 63) // 64) * 64)
     k16 = ((k + 15) // 16) * 16
-    qc_packed = np.empty(k16 * d_pad64, dtype=np.int8)
+    qc_packed = np.empty(k16 * d_pad, dtype=np.int8)
     cn = np.empty(k16, dtype=np.float32)
     sc = np.empty(k16, dtype=np.float32)
     bc = np.empty(k16, dtype=np.float32)
     _check_rc(
         get_lib().jm_ihcq_pack_c(
-            _f32_p(c), _f32_p(mu_c), k, d, d_pad64, _f32_p(signs),
+            _f32_p(c), _f32_p(mu_c), k, d, d_pad, _f32_p(signs),
             _i8_p(qc_packed), _f32_p(cn), _f32_p(sc), _f32_p(bc),
         ),
         "jm_ihcq_pack_c",
@@ -487,6 +560,7 @@ def jmeans_v2_epoch(
     alpha0, start_step, total_steps,
     lift_x=None, lift_mu=None, lift_sums=None, lift_counts=None,
     polish_sums=None, polish_counts=None, out_labels=None,
+    adaptive_rho=0.0, io_prev_l1=None, return_stay=False,
 ):
     n, d = x.shape
     d_pad64 = qx.shape[1]
@@ -494,6 +568,7 @@ def jmeans_v2_epoch(
     K_c = 0 if coarse_G is None else coarse_G.shape[0]
     d_full = 0 if lift_x is None else lift_x.shape[1]
     io_pts = ctypes.c_int64(int(points_seen))
+    stay_rate = ctypes.c_double(0.0)
     end_step = ctypes.c_int32(int(start_step))
     n_splits = ctypes.c_int32(0)
     int8_macs = ctypes.c_int64(0)
@@ -508,12 +583,241 @@ def jmeans_v2_epoch(
             k,
             int(mode), int(rerank_R), 1 if do_revival else 0, int(check_every),
             float(gain_margin), int(min_revival_points), ctypes.byref(io_pts),
-            _f32_p(coarse_G), _f32_p(coarse_G_norms), K_c, int(L_ivf),
+            _f32_p(coarse_G), _f32_p(coarse_G_norms), K_c, int(L_ivf), float(adaptive_rho),
             float(alpha0), int(start_step), int(total_steps),
             _f32_p(lift_x), _f32_p(lift_mu), d_full, _f64_p(lift_sums), _i64_p(lift_counts),
             _f64_p(polish_sums), _i64_p(polish_counts), _i64_p(out_labels),
+            _i32_p(io_prev_l1), ctypes.byref(stay_rate),
             ctypes.byref(end_step), ctypes.byref(n_splits), ctypes.byref(int8_macs), ctypes.byref(fp32_macs),
         ),
         "jm_jmeans_v2_epoch",
     )
+    if return_stay:
+        return (
+            int(io_pts.value), int(end_step.value), int(n_splits.value),
+            int(int8_macs.value), int(fp32_macs.value), float(stay_rate.value),
+        )
     return int(io_pts.value), int(end_step.value), int(n_splits.value), int(int8_macs.value), int(fp32_macs.value)
+
+
+def project_and_perp(x, mu, P):
+    x = np.ascontiguousarray(x, dtype=np.float32)
+    mu_c = None if mu is None else np.ascontiguousarray(mu, dtype=np.float32)
+    P = np.ascontiguousarray(P, dtype=np.float32)
+    n, d = x.shape
+    d1 = P.shape[1]
+    x_par = np.empty((n, d1), dtype=np.float32)
+    x_perp = np.empty(n, dtype=np.float32)
+    _check_rc(
+        get_lib().jm_project_and_perp(
+            _f32_p(x), n, d, _f32_p(mu_c), _f32_p(P), d1, _f32_p(x_par), _f32_p(x_perp)
+        ),
+        "jm_project_and_perp",
+    )
+    return x_par, x_perp
+
+
+def matmul_tn(A, B):
+    A = np.ascontiguousarray(A, dtype=np.float32)
+    B = np.ascontiguousarray(B, dtype=np.float32)
+    m, k = A.shape
+    m2, n = B.shape
+    if m != m2:
+        raise ValueError(f"matmul_tn shape mismatch: {A.shape}^T @ {B.shape}")
+    out = np.empty((k, n), dtype=np.float32)
+    _check_rc(
+        get_lib().jm_matmul_tn(_f32_p(A), _f32_p(B), m, k, n, _f32_p(out)),
+        "jm_matmul_tn",
+    )
+    return out
+
+
+def pscs_assign(
+    x, mu, P, signs_par,
+    C, C_par, c_perp_norm,
+    qc_par, cn_par, sc_par, bc_par,
+    M_shortlist=24,
+    coarse_G_par=None, coarse_G_par_norms=None, L_ivf=0, adaptive_rho=0.0,
+    need_top2=False,
+):
+    x = np.ascontiguousarray(x, dtype=np.float32)
+    mu_c = None if mu is None else np.ascontiguousarray(mu, dtype=np.float32)
+    P = np.ascontiguousarray(P, dtype=np.float32)
+    signs_par = np.ascontiguousarray(signs_par, dtype=np.float32)
+    C = np.ascontiguousarray(C, dtype=np.float32)
+    C_par = np.ascontiguousarray(C_par, dtype=np.float32)
+    c_perp_norm = np.ascontiguousarray(c_perp_norm, dtype=np.float32)
+    n, d = x.shape
+    d1 = P.shape[1]
+    d1_pad = len(signs_par)
+    k = C.shape[0]
+    K_c = 0 if coarse_G_par is None else coarse_G_par.shape[0]
+    l1 = np.empty(n, dtype=np.int32)
+    d1_out = np.empty(n, dtype=np.float32)
+    l2 = np.empty(n, dtype=np.int32) if need_top2 else None
+    d2_out = np.empty(n, dtype=np.float32) if need_top2 else None
+    int8_macs = ctypes.c_int64(0)
+    fp32_macs = ctypes.c_int64(0)
+    cs_skipped = ctypes.c_int64(0)
+    cs_checked = ctypes.c_int64(0)
+    _check_rc(
+        get_lib().jm_pscs_assign(
+            _f32_p(x), _f32_p(mu_c), _f32_p(P), _f32_p(signs_par),
+            n, d, d1, d1_pad,
+            _f32_p(C), _f32_p(C_par), _f32_p(c_perp_norm),
+            _i8_p(qc_par), _f32_p(cn_par), _f32_p(sc_par), _f32_p(bc_par),
+            k, int(M_shortlist),
+            _f32_p(coarse_G_par), _f32_p(coarse_G_par_norms), K_c, int(L_ivf), float(adaptive_rho),
+            1 if need_top2 else 0,
+            _i32_p(l1), _f32_p(d1_out), _i32_p(l2), _f32_p(d2_out),
+            ctypes.byref(int8_macs), ctypes.byref(fp32_macs),
+            ctypes.byref(cs_skipped), ctypes.byref(cs_checked),
+        ),
+        "jm_pscs_assign",
+    )
+    info = {
+        "int8_macs": int(int8_macs.value),
+        "fp32_macs": int(fp32_macs.value),
+        "cs_skipped": int(cs_skipped.value),
+        "cs_checked": int(cs_checked.value),
+    }
+    return (l1, d1_out, l2, d2_out, info) if need_top2 else (l1, d1_out, info)
+
+
+def jmeans_v3_pscs_epoch(
+    x, mu, x_par, x_perp_norm, qx_par, xn_par, sx_par, signs_par, P,
+    order, rows, B,
+    centroids, usage, rem_cost, U, axes, split_stats, visited,
+    mode, M_shortlist, do_revival, check_every, gain_margin, min_revival_points, points_seen,
+    coarse_G_par, coarse_G_par_norms, L_ivf, adaptive_rho,
+    alpha0, start_step, total_steps,
+    polish_sums=None, polish_counts=None, out_labels=None,
+):
+    n, d = x.shape
+    d1 = x_par.shape[1]
+    d1_pad = qx_par.shape[1]
+    k = centroids.shape[0]
+    K_c = 0 if coarse_G_par is None else coarse_G_par.shape[0]
+    io_pts = ctypes.c_int64(int(points_seen))
+    end_step = ctypes.c_int32(int(start_step))
+    n_splits = ctypes.c_int32(0)
+    int8_macs = ctypes.c_int64(0)
+    fp32_macs = ctypes.c_int64(0)
+    cs_skipped = ctypes.c_int64(0)
+    cs_checked = ctypes.c_int64(0)
+    _check_rc(
+        get_lib().jm_jmeans_v3_pscs_epoch(
+            _f32_p(x), _f32_p(mu), _f32_p(x_par), _f32_p(x_perp_norm),
+            _u8_p(qx_par), _f32_p(xn_par), _f32_p(sx_par), _f32_p(signs_par), _f32_p(P),
+            n, d, d1, d1_pad,
+            _i64_p(np.ascontiguousarray(order, dtype=np.int64)), int(rows), int(B),
+            _f32_p(centroids), _f32_p(usage), _f64_p(rem_cost), _f32_p(U), _f32_p(axes),
+            _f64_p(split_stats), _u8_p(visited),
+            k,
+            int(mode), int(M_shortlist), 1 if do_revival else 0, int(check_every),
+            float(gain_margin), int(min_revival_points), ctypes.byref(io_pts),
+            _f32_p(coarse_G_par), _f32_p(coarse_G_par_norms), K_c, int(L_ivf), float(adaptive_rho),
+            float(alpha0), int(start_step), int(total_steps),
+            _f64_p(polish_sums), _i64_p(polish_counts), _i64_p(out_labels),
+            ctypes.byref(end_step), ctypes.byref(n_splits),
+            ctypes.byref(int8_macs), ctypes.byref(fp32_macs),
+            ctypes.byref(cs_skipped), ctypes.byref(cs_checked),
+        ),
+        "jm_jmeans_v3_pscs_epoch",
+    )
+    return (
+        int(io_pts.value),
+        int(end_step.value),
+        int(n_splits.value),
+        int(int8_macs.value),
+        int(fp32_macs.value),
+        int(cs_skipped.value),
+        int(cs_checked.value),
+    )
+
+
+def centroid_knn_ihcq(C, M, signs=None, coarse_G=None, coarse_G_norms=None, L_ivf=0):
+    C = np.ascontiguousarray(C, dtype=np.float32)
+    k, d = C.shape
+    M = min(int(M), k, 64)
+    d_pad = 0 if signs is None else len(signs)
+    K_c = 0 if coarse_G is None else coarse_G.shape[0]
+    nbrs = np.empty((k, M), dtype=np.int32)
+    int8_macs = ctypes.c_int64(0)
+    fp32_macs = ctypes.c_int64(0)
+    _check_rc(
+        get_lib().jm_centroid_knn_ihcq(
+            _f32_p(C), k, d, M,
+            _f32_p(signs), d_pad,
+            _f32_p(coarse_G), _f32_p(coarse_G_norms), K_c, int(L_ivf),
+            _i32_p(nbrs), ctypes.byref(int8_macs), ctypes.byref(fp32_macs),
+        ),
+        "jm_centroid_knn_ihcq",
+    )
+    return nbrs, int(int8_macs.value), int(fp32_macs.value)
+
+
+def vnl_lloyd_pass(
+    x, mu, centroids, nbrs, io_prev_l1,
+    axes=None, do_revival=False, gain_margin=1.05, sor_omega=0.0,
+    out_labels=None, out_counts=None,
+):
+    n, d = x.shape
+    k = centroids.shape[0]
+    M = nbrs.shape[1]
+    stay_rate = ctypes.c_double(0.0)
+    n_splits = ctypes.c_int32(0)
+    fp32_macs = ctypes.c_int64(0)
+    _check_rc(
+        get_lib().jm_vnl_lloyd_pass(
+            _f32_p(x), _f32_p(mu), n, d,
+            _f32_p(centroids), _f32_p(axes), k,
+            _i32_p(nbrs), M,
+            _i32_p(io_prev_l1),
+            1 if do_revival else 0, float(gain_margin), float(sor_omega),
+            _i64_p(out_labels), _i64_p(out_counts),
+            ctypes.byref(stay_rate), ctypes.byref(n_splits), ctypes.byref(fp32_macs),
+        ),
+        "jm_vnl_lloyd_pass",
+    )
+    return float(stay_rate.value), int(n_splits.value), int(fp32_macs.value)
+
+
+def vnl_ema_epoch(
+    x, mu, order, rows, B,
+    centroids, usage, rem_cost, U, axes, split_stats, visited,
+    io_nbrs, io_prev_l1,
+    do_revival, check_every, gain_margin, min_revival_points, points_seen,
+    alpha0, start_step, total_steps,
+):
+    n, d = x.shape
+    k = centroids.shape[0]
+    M = io_nbrs.shape[1]
+    io_pts = ctypes.c_int64(int(points_seen))
+    stay_rate = ctypes.c_double(0.0)
+    end_step = ctypes.c_int32(int(start_step))
+    n_splits = ctypes.c_int32(0)
+    fp32_macs = ctypes.c_int64(0)
+    _check_rc(
+        get_lib().jm_vnl_ema_epoch(
+            _f32_p(x), _f32_p(mu), n, d,
+            _i64_p(np.ascontiguousarray(order, dtype=np.int64)), int(rows), int(B),
+            _f32_p(centroids), _f32_p(usage), _f64_p(rem_cost), _f32_p(U), _f32_p(axes),
+            _f64_p(split_stats), _u8_p(visited),
+            k,
+            _i32_p(io_nbrs), M,
+            _i32_p(io_prev_l1),
+            1 if do_revival else 0, int(check_every), float(gain_margin), int(min_revival_points),
+            ctypes.byref(io_pts),
+            float(alpha0), int(start_step), int(total_steps),
+            ctypes.byref(stay_rate), ctypes.byref(end_step), ctypes.byref(n_splits), ctypes.byref(fp32_macs),
+        ),
+        "jm_vnl_ema_epoch",
+    )
+    return (
+        int(io_pts.value),
+        int(end_step.value),
+        int(n_splits.value),
+        int(fp32_macs.value),
+        float(stay_rate.value),
+    )

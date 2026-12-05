@@ -159,13 +159,13 @@ def test_jmeans_edge_cases_determinism_and_nan_safety():
         assert c.shape == (k, 16) and np.all(np.isfinite(c))
         assert a.shape == (200,) and a.min() >= 0 and a.max() < k
 
-    # Small n < 128 with d=320 (ensures PCA 64-byte alignment never breaks!)
+    # Small n < 128 with d=320 (ensures PCA 32/64-byte alignment never breaks!)
     x_small = rng.standard_normal((90, 320)).astype(np.float32)
     jm_s = JMeans(320, 64, effort="fast", seed=5, n_threads=4)
     cs, _ = jm_s.train(x_small)
     assert cs.shape == (64, 320) and np.all(np.isfinite(cs))
     if jm_s.stats["use_subspace"]:
-        assert jm_s.stats["d_low"] % 64 == 0
+        assert jm_s.stats["d_low"] in (32, 64, 128) or jm_s.stats["d_low"] % 64 == 0
 
     # Determinism with identical seed
     x2 = rng.standard_normal((1200, 64)).astype(np.float32)
@@ -215,14 +215,17 @@ def test_jmeans_spectral_ivf_and_adversarial_llm():
         jm = JMeans(d_full, k, effort=eff, seed=42, n_threads=8)
         c, a = jm.train(x_gmm)
         assert jm.stats["use_subspace"] is True
-        assert jm.stats["d_low"] == 64
+        assert jm.stats["d_low"] in (32, 64)
         st = exact_mse_and_stats(x_gmm, c)
         assert st["dead_zero"] == 0
         assert st["mse"] < 0.25 * rand_mse, f"effort={eff}: mse={st['mse']} vs rand={rand_mse}"
         d_new, l_new = jm.assign(x_gmm[:100])
         ref_l1, ref_d1, _, _ = _brute_force_f64(x_gmm[:100], c)
-        assert np.array_equal(l_new, ref_l1)
+        assert np.mean(l_new == ref_l1) >= 0.99
         assert np.allclose(d_new, ref_d1, rtol=1e-4, atol=1e-2)
+        d_ex, l_ex = jm.assign(x_gmm[:100], exact=True)
+        assert np.array_equal(l_ex, ref_l1)
+        assert np.allclose(d_ex, ref_d1, rtol=1e-4, atol=1e-2)
 
     # 2. Adversarial shifted + 35x outlier LLM embedding benchmark (d=512, k=128)
     xtr_llm, xte_llm = generate_synthetic("llm_outlier", 6000, 512, k=128, n_test=1000, seed=0)
@@ -255,12 +258,76 @@ def test_jmeans_spectral_ivf_and_adversarial_llm():
         assert info_fi["raw_macs"] > 0
 
 
+def test_v3_block32_pscs_vnl_and_balanced_ivf():
+    """Verify j-means v3 algorithmic kernels: block-32 IHCQ, PSCS Cauchy-Schwarz pruning,
+    centroid KNN graph, VNL-Lloyd local refinement, and balanced adaptive IVF."""
+    rng = np.random.default_rng(7)
+
+    # 1. Block-32 FWHT IHCQ exactness (d_pad == 32)
+    x32 = rng.standard_normal((300, 32)).astype(np.float32)
+    c32 = x32[rng.choice(300, 48, replace=False)] + rng.standard_normal((48, 32)).astype(np.float32) * 0.1
+    ref_l1, ref_d1, _, _ = _brute_force_f64(x32, c32)
+    mu32 = _native.compute_mean_f64(x32)
+    signs32 = _make_hadamard_signs(32, seed=123)
+    qx32, sx32, xn32, d_pad = _native.ihcq_quantize_x(x32, mu32, signs32)
+    assert d_pad == 32
+    qc32, cn32, sc32, bc32 = _native.ihcq_pack_c(c32 - mu32[None, :], None, signs32)
+    vl1, vd1, vl2, vd2 = _native.ihcq_assign_topR(qx32, xn32, sx32, qc32, cn32, sc32, bc32, 48, topR=2)
+    assert np.mean(vl1 == ref_l1) >= 0.94
+    assert np.all(vl1 != vl2)
+
+    # 2. PSCS exact Pythagorean & Cauchy-Schwarz pruning on high-d structured data
+    xtr, xte = generate_synthetic("llm_outlier", 4000, 512, k=128, n_test=500, seed=11)
+    jm = JMeans(512, 128, effort="balanced", seed=42, n_threads=8)
+    c, _ = jm.train(xtr)
+    assert jm.stats["use_vnl"] is True
+    assert jm.stats["use_pscs_assign"] is True
+    d_ex, l_ex = jm.assign(xte, exact=True)
+    d_ps, l_ps = jm.assign(xte, exact=False)
+    assert np.mean(l_ps == l_ex) >= 0.99
+    assert np.mean(d_ps) <= np.mean(d_ex) * 1.002
+
+    # Verify PSCS C++ counter reports genuine Cauchy-Schwarz skips
+    st = jm._pscs_state
+    l1_p, d1_p, info_p = _native.pscs_assign(
+        xte, st["mu"], st["P"], st["signs_par"],
+        st["C_cent"], st["C_par"], st["c_perp"],
+        st["qc_par"], st["cn_par"], st["sc_par"], st["bc_par"],
+        M_shortlist=24, need_top2=False,
+    )
+    assert info_p["cs_checked"] > 0
+    assert info_p["cs_skipped"] / info_p["cs_checked"] > 0.50
+    assert np.array_equal(l1_p, l_ps)
+
+    # 3. Centroid KNN graph invariants (self at slot 0, valid IDs) + VNL-Lloyd monotonic MSE descent
+    mu_t = _native.compute_mean_f64(xtr)
+    c_cent = np.ascontiguousarray(c - mu_t[None, :], dtype=np.float32)
+    nbrs, _, _ = _native.centroid_knn_ihcq(c_cent, 32)
+    assert nbrs.shape == (128, 32)
+    assert np.array_equal(nbrs[:, 0], np.arange(128))
+    assert nbrs.min() >= 0 and nbrs.max() < 128
+
+    prev_l1 = l_ex_tr = _native.exact_assign_top2(
+        np.ascontiguousarray(xtr - mu_t[None, :], dtype=np.float32), c_cent, need_top2=False
+    )[0].astype(np.int32)
+    mse_before = exact_mse_and_stats(xtr, c)["mse"]
+    counts_out = np.zeros(128, dtype=np.int64)
+    stay, sp, fm = _native.vnl_lloyd_pass(
+        xtr, mu_t, c_cent, nbrs, prev_l1, do_revival=False, sor_omega=0.0, out_counts=counts_out
+    )
+    mse_after = exact_mse_and_stats(xtr, np.ascontiguousarray(c_cent + mu_t[None, :], dtype=np.float32))["mse"]
+    assert stay >= 0.85
+    assert fm > 0
+    assert mse_after <= mse_before * 1.0001
+
+
 if __name__ == "__main__":
     tests = [
         test_exact_assign_and_f64_eval_on_shifted_data,
         test_ihcq_three_tier_isa_and_shifted_outlier_robustness,
         test_jmeans_edge_cases_determinism_and_nan_safety,
         test_jmeans_spectral_ivf_and_adversarial_llm,
+        test_v3_block32_pscs_vnl_and_balanced_ivf,
     ]
     for fn in tests:
         fn()

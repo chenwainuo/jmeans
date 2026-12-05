@@ -1,10 +1,10 @@
-"""Reviewer-2-Proof Benchmark Suite & Stepwise Ablation Ladder for j-means v2.
+"""Reviewer-2-Proof Benchmark Suite & Stepwise Ablation Ladder for j-means v3 (vs v2 & e-means-v2).
 
 Fairness guarantees:
   - Identical thread count (T=24 physical cores) enforced via set_all_threads(T) for EVERY method,
     plus a dedicated T=1 single-threaded verification benchmark.
   - Primary baselines are same-engine C++ FP32 e-means-v2 Pareto curves (nepochs in {1,2,3,5})
-    AND same-engine C++ FP32 Batch-Inverted IVF e-means-v2 (nepochs in {2,5}).
+    AND same-engine C++ FP32 Batch-Inverted IVF e-means-v2 (nepochs in {2,5}) AND j-means v2.
   - Official Python NumpyEmeans is clearly labeled as a secondary Python reference.
   - 100% full-dataset exact FP64 evaluation (zero subsampling bias in train_mse, dead_zero, imbalance).
   - Equal 3-seed coverage [42, 43, 44] across every method and ablation (ddof=1 std).
@@ -59,7 +59,11 @@ def _eval_and_pack(xtr, xte, fn, seeds, n_threads):
             "timings": info.get("timings"),
             "meta": {
                 kk: info.get(kk)
-                for kk in ("use_subspace", "d_low", "captured_var", "use_ivf", "K_c", "L_ivf", "L_probe")
+                for kk in (
+                    "use_subspace", "d_low", "captured_var", "use_vnl", "vnl_M",
+                    "vnl_passes", "stay_rate", "use_pscs_assign", "use_ivf",
+                    "balanced_ivf", "adaptive_rho", "K_c", "L_ivf", "L_probe",
+                )
                 if kk in info
             },
         })
@@ -103,7 +107,7 @@ def run_benchmark_suite():
         "seeds": SEEDS,
         "isa_level": _native.isa_level(),
     }
-    for sec in ("large_scale", "medium_and_synthetic", "ablations", "single_thread"):
+    for sec in ("large_scale", "medium_and_synthetic", "ablations", "v3_ablations", "pscs_assign", "single_thread"):
         results.setdefault(sec, {})
 
     # =========================================================================
@@ -118,21 +122,66 @@ def run_benchmark_suite():
 
     for name, loader in large_configs:
         if name in results["large_scale"]:
-            # If already completed, just ensure NumpyEmeans@5 was measured at its fastest T_FAISS_OPT
             existing = results["large_scale"][name]
-            if existing.get("faiss_threads") == T_FAISS_OPT:
-                print(f"\n==================== LARGE (cached): {name} ====================", flush=True)
-                continue
-            print(f"\n==================== LARGE (refreshing NumpyEmeans T={T_FAISS_OPT}): {name} ====================", flush=True)
+            print(f"\n==================== LARGE (adding j-means v3, T={T_PAR}): {name} ====================", flush=True)
             xtr, xte, k = loader()
-            agg_py = _eval_and_pack(
-                xtr, xte,
-                lambda s: run_emeans_faiss(xtr, k, nepochs=5, seed=s, n_threads=T_FAISS_OPT),
-                SEEDS, T_FAISS_OPT,
-            )
-            existing["methods"]["NumpyEmeans@5 (Python ref)"] = agg_py
-            existing["faiss_threads"] = T_FAISS_OPT
-            _print_row("NumpyEmeans@5 (Python ref)", agg_py)
+            d = xtr.shape[1]
+            # Warm up thread pool identically
+            JMeans(d, min(k, 64), effort="fast", seed=0, n_threads=T_PAR).train(xtr[:4096])
+            for eff in ("fast", "balanced", "quality"):
+                mname = f"j-means v3 [{eff}]"
+                agg = _eval_and_pack(
+                    xtr, xte,
+                    lambda s, eff=eff: (lambda m: (m.train(xtr)[0], m.stats))(JMeans(d, k, effort=eff, seed=s, n_threads=T_PAR)),
+                    SEEDS, T_PAR,
+                )
+                existing["methods"][mname] = agg
+                _print_row(mname, agg)
+            # Measure PSCS assign() speedup & recall when active
+            jm_bal = JMeans(d, k, effort="balanced", seed=42, n_threads=T_PAR)
+            jm_bal.train(xtr)
+            if jm_bal._pscs_state is not None:
+                import time as _time
+                set_all_threads(T_PAR)
+                t0 = _time.perf_counter()
+                d_ex, l_ex = jm_bal.assign(xte, exact=True)
+                dt_ex = _time.perf_counter() - t0
+                t1 = _time.perf_counter()
+                d_ps, l_ps = jm_bal.assign(xte, exact=False)
+                dt_ps = _time.perf_counter() - t1
+                st_p = jm_bal._pscs_state
+                _, _, pinfo = _native.pscs_assign(
+                    xte, st_p["mu"], st_p["P"], st_p["signs_par"],
+                    st_p["C_cent"], st_p["C_par"], st_p["c_perp"],
+                    st_p["qc_par"], st_p["cn_par"], st_p["sc_par"], st_p["bc_par"],
+                    M_shortlist=st_p["M_assign"],
+                    coarse_G_par=st_p["coarse_G_par"],
+                    coarse_G_par_norms=st_p["coarse_G_par_norms"],
+                    L_ivf=st_p["L_ivf"],
+                    adaptive_rho=st_p["adaptive_rho"],
+                    need_top2=False,
+                )
+                results["pscs_assign"][name] = {
+                    "n_query": int(len(xte)),
+                    "d": int(d),
+                    "k": int(k),
+                    "d1": int(st_p["d1"]),
+                    "exact_ms": float(dt_ex * 1000.0),
+                    "pscs_ms": float(dt_ps * 1000.0),
+                    "speedup": float(dt_ex / max(dt_ps, 1e-9)),
+                    "recall_at_1": float(np.mean(l_ps == l_ex)),
+                    "mse_rel_err": float(np.mean(d_ps) / max(np.mean(d_ex), 1e-12) - 1.0),
+                    "cs_skip_rate": float(pinfo["cs_skipped"] / max(1, pinfo["cs_checked"])),
+                    "exact_fp32_macs": int(len(xte) * k * d),
+                    "pscs_fp32_macs": int(pinfo["fp32_macs"]),
+                    "pscs_int8_macs": int(pinfo["int8_macs"]),
+                }
+                pa = results["pscs_assign"][name]
+                print(
+                    f"  [PSCS assign xte={pa['n_query']}]: {pa['pscs_ms']:.1f}ms vs {pa['exact_ms']:.1f}ms "
+                    f"({pa['speedup']:.2f}x) | R@1={100*pa['recall_at_1']:.2f}% CS-skip={100*pa['cs_skip_rate']:.1f}%",
+                    flush=True,
+                )
             OUT_JSON.write_text(json.dumps(results, indent=2))
             continue
 
@@ -175,6 +224,24 @@ def run_benchmark_suite():
     ]
 
     for name, loader in med_configs:
+        if name in results["medium_and_synthetic"]:
+            existing = results["medium_and_synthetic"][name]
+            print(f"\n==================== MEDIUM (adding j-means v3, T={T_PAR}): {name} ====================", flush=True)
+            xtr, xte, k = loader()
+            d = xtr.shape[1]
+            JMeans(d, min(k, 64), effort="fast", seed=0, n_threads=T_PAR).train(xtr[:4096])
+            for eff in ("fast", "balanced", "quality"):
+                mname = f"j-means v3 [{eff}]"
+                agg = _eval_and_pack(
+                    xtr, xte,
+                    lambda s, eff=eff: (lambda m: (m.train(xtr)[0], m.stats))(JMeans(d, k, effort=eff, seed=s, n_threads=T_PAR)),
+                    SEEDS, T_PAR,
+                )
+                existing["methods"][mname] = agg
+                _print_row(mname, agg)
+            OUT_JSON.write_text(json.dumps(results, indent=2))
+            continue
+
         print(f"\n==================== MEDIUM (T={T_PAR}): {name} ====================", flush=True)
         xtr, xte, k = loader()
         d = xtr.shape[1]
@@ -200,25 +267,24 @@ def run_benchmark_suite():
         OUT_JSON.write_text(json.dumps(results, indent=2))
 
     # =========================================================================
-    # 3. STEPWISE ABLATION LADDER (3 seeds each, proves every pillar earns its keep!)
+    # 3. STEPWISE v3 ALGORITHMIC ABLATION LADDER (3 seeds each)
     # =========================================================================
-    print(f"\n==================== STEPWISE ABLATION LADDER (3 seeds, T={T_PAR}) ====================", flush=True)
-    ablation_targets = [
+    print(f"\n==================== v3 ALGORITHMIC ABLATION LADDER (3 seeds, T={T_PAR}) ====================", flush=True)
+    v3_abl_targets = [
         ("SIFT-1M (k=16384)", lambda: (*load_real_dataset("sift", 990_000, 10_000, seed=0), 16_384)),
+        ("GloVe-1M (k=16384)", lambda: (*load_real_dataset("glove", 1_000_000, 10_000, seed=0), 16_384)),
         ("GIST-500K (k=4096)", lambda: (*load_real_dataset("gist", 500_000, 5_000, seed=0), 4_096)),
         ("LLM-Outlier-100K (d=1536, k=2048)", lambda: (*generate_synthetic("llm_outlier", 100_000, 1536, k=2048, n_test=5_000, seed=0), 2_048)),
-        ("Zipf-GMM-200K (k=2048)", lambda: (*generate_synthetic("zipf_gmm", 200_000, 128, k=2048, n_test=10_000, seed=0), 2_048)),
     ]
-    for name, loader in ablation_targets:
+    for name, loader in v3_abl_targets:
         xtr, xte, k = loader()
         d = xtr.shape[1]
-        print(f"\n--- Ablation: {name} ---", flush=True)
+        print(f"\n--- v3 Ablation: {name} ---", flush=True)
         abl = {}
         variants = [
-            ("1. IHCQ VNNI-only (random, no PCA/polish)", dict(effort="balanced", use_pca=False, use_init="random", use_polish=False)),
-            ("2. + Spectral Warm-Start", dict(effort="balanced", use_pca="auto", use_init="random", use_polish=False)),
-            ("3. + Clipped k-means|| Init", dict(effort="balanced", use_pca="auto", use_init="kmeans||", use_polish=False)),
-            ("4. + Stationary Top-4 Exact-FP32 Polish (Full)", dict(effort="balanced", use_pca="auto", use_init="kmeans||", use_polish=True)),
+            ("1. j-means v2 baseline (no VNL / no balanced-adaptive IVF)", dict(effort="balanced", use_vnl=False, balanced_ivf=False, adaptive_ivf=False)),
+            ("2. + Hub-Splitting Balanced Adaptive-Margin IVF", dict(effort="balanced", use_vnl=False, balanced_ivf=True, adaptive_ivf=True)),
+            ("3. + Voronoi-Neighbor Graph Refinement (VNL) + Compact Spectral (Full v3)", dict(effort="balanced", use_vnl=True, balanced_ivf=True, adaptive_ivf=True)),
         ]
         for vname, kw in variants:
             agg = _eval_and_pack(
@@ -228,7 +294,7 @@ def run_benchmark_suite():
             )
             abl[vname] = agg
             _print_row(vname, agg)
-        results["ablations"][name] = abl
+        results["v3_ablations"][name] = abl
         OUT_JSON.write_text(json.dumps(results, indent=2))
 
     # =========================================================================
@@ -243,11 +309,10 @@ def run_benchmark_suite():
         print(f"\n--- Single-Thread (T=1): {name} ---", flush=True)
         xtr, xte, k = loader()
         d = xtr.shape[1]
-        entry = {"n": len(xtr), "d": d, "k": k, "threads": 1, "seeds": SEEDS, "methods": {}}
+        entry = results["single_thread"].get(name, {"n": len(xtr), "d": d, "k": k, "threads": 1, "seeds": SEEDS, "methods": {}})
         for mname, fn in [
-            ("e-means-v2@5 (C++, T=1)", lambda s: run_emeans_native(xtr, k, nepochs=5, seed=s, n_threads=1)),
-            ("j-means v2 [balanced] (T=1)", lambda s: (lambda m: (m.train(xtr)[0], m.stats))(JMeans(d, k, effort="balanced", seed=s, n_threads=1))),
-            ("j-means v2 [quality] (T=1)", lambda s: (lambda m: (m.train(xtr)[0], m.stats))(JMeans(d, k, effort="quality", seed=s, n_threads=1))),
+            ("j-means v3 [balanced] (T=1)", lambda s: (lambda m: (m.train(xtr)[0], m.stats))(JMeans(d, k, effort="balanced", seed=s, n_threads=1))),
+            ("j-means v3 [quality] (T=1)", lambda s: (lambda m: (m.train(xtr)[0], m.stats))(JMeans(d, k, effort="quality", seed=s, n_threads=1))),
         ]:
             agg = _eval_and_pack(xtr, xte, fn, SEEDS, 1)
             entry["methods"][mname] = agg
