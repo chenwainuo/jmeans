@@ -978,8 +978,8 @@
       <img src="assets/speed_race.gif" alt="Wall-Clock Speed Race: k-means vs e-means vs j-means v3" />
       <figcaption>
         <strong>Figure 2 — Synchronized Wall-Clock Race (Measured Timings).</strong>
-        Left: <code>GIST-100K (d=960, k=512)</code> drop-in <code>sklearn</code> race (<code>j-means v3</code> finishes in 0.70s vs.
-        64.52s for <code>sklearn.KMeans</code> capped at 25 iters). Right: <code>SIFT-1M (k=16,384)</code> million-scale engine race
+        Left: <code>GIST-100K (d=960, k=512)</code> drop-in <code>sklearn</code> race (<code>j-means v3 [balanced]</code> finishes in 0.40s vs.
+        71.00s for <code>sklearn.KMeans</code> capped at 25 iters — <strong>176.3×</strong>). Right: <code>SIFT-1M (k=16,384)</code> million-scale engine race
         (1.26s vs. 4.84s for <code>v2</code>, 9.22s for C++ IVF@5, and 30.36s for C++ Flat@5).
       </figcaption>
     </figure>
@@ -1151,7 +1151,7 @@
       </li>
       <li>
         <strong>At full 10B × 16M out-of-core scale (honest limitation):</strong>
-        Today's <code>jmeans v0.3.0</code> is a single-node in-RAM engine (storing <code>prev_l1</code> in RAM at <code>4 B/pt</code> =
+        Today's <code>jmeans v0.3.2</code> is a single-node in-RAM engine (storing <code>prev_l1</code> in RAM at <code>4 B/pt</code> =
         40 GB for 10B points, plus disk streaming across <code>50 × 200M</code> <code>.bvecs</code> chunks). Reaching full 10.3 TB
         Dino10B scale requires two clean engineering extensions: out-of-core chunked streaming of <code>(X, prev_l1)</code> and a
         distributed multi-GPU port.
